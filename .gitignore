@@ -1,0 +1,5 @@
+# Common names for Python virtual environments
+venv/
+.venv/
+env/
+ENV/

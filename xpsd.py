@@ -4,10 +4,20 @@ import json
 import threading
 import socket
 import struct
+import argparse  # Added for CLI flag parsing
 from PIL import Image, ImageDraw, ImageFont
 from StreamDeck.DeviceManager import DeviceManager
 from StreamDeck.ImageHelpers import PILHelper
 import uinput
+
+# --- Global State Framework Containers ---
+CONFIG_PATH = "layout.json"
+current_page = "MAIN"
+dataref_cache = {}  
+deck_device = None
+PAGES = {}
+vjoy = None
+DEBUG_MODE = False  # Global tracking flag for diagnostic logs
 
 # --- Mapping String Configs to Linux uinput Constants ---
 VJOY_MAP = {
@@ -30,6 +40,8 @@ class XPlaneUDP:
         cmd = b"RREF\x00"
         msg = struct.pack("<4sii400s", cmd, freq, index, dataref_string.encode('utf-8'))
         self.sock.sendto(msg, self.xp_address)
+        if DEBUG_MODE:
+            print(f"[DEBUG] Subscribed to Dataref [{index}]: {dataref_string}")
 
     def read_incoming_data(self):
         results = {}
@@ -50,14 +62,7 @@ class XPlaneUDP:
             print(f"Network processing error: {e}")
         return results
 
-# --- Global State Framework Containers ---
-CONFIG_PATH = "layout.json"
-current_page = "MAIN"
-dataref_cache = {}
-deck_device = None
 xp_net = XPlaneUDP()
-PAGES = {}
-vjoy = None
 
 def load_external_configuration():
     global PAGES, current_page, vjoy
@@ -90,7 +95,6 @@ def get_deck_dimensions(deck):
     return width, height
 
 def render_key(deck, label, bg_color=(40, 40, 40), custom_image_path=None):
-    """Generates visual key assets, prioritizing local state-specific images over canvas fonts."""
     width, height = get_deck_dimensions(deck)
     
     if custom_image_path and os.path.exists(custom_image_path):
@@ -100,7 +104,7 @@ def render_key(deck, label, bg_color=(40, 40, 40), custom_image_path=None):
         except Exception as e:
             print(f"Failed to load image asset {custom_image_path}: {e}")
 
-    # Fallback layout if image path is null or target file is missing
+    # Fallback layout
     image = Image.new("RGB", (width, height), bg_color)
     draw = ImageDraw.Draw(image)
     try:
@@ -122,33 +126,31 @@ def refresh_entire_deck():
         
         if str_key in page_layout:
             btn = page_layout[str_key]
-            raw_image_config = btn.get("image")
+            states_config = btn.get("states", {})
             
-            # Resolve image configuration type (String, Dictionary or Null)
-            img_on_path = None
-            img_off_path = None
-            if isinstance(raw_image_config, dict):
-                img_on_path = raw_image_config.get("on")
-                img_off_path = raw_image_config.get("off")
-            elif isinstance(raw_image_config, str):
-                img_on_path = raw_image_config
-                img_off_path = raw_image_config
+            current_value = None
+            if "dataref" in btn:
+                current_value = dataref_cache.get(btn["dataref"])
+            
+            str_value = str(current_value) if current_value is not None else "0.0"
+            
+            # Match layout configs
+            state_data = states_config.get(str_value)
+            matched_via = "explicit"
+            
+            if not state_data:
+                state_data = states_config.get("fallback", {})
+                matched_via = "fallback"
 
-            if btn["type"] == "nav":
-                bg = (0, 50, 150)
-                img = render_key(deck_device, btn["label"], bg_color=bg, custom_image_path=img_off_path)
-                
-            elif btn["type"] == "toggle" and "dataref" in btn:
-                is_active = dataref_cache.get(btn["dataref"], False)
-                active_path = img_on_path if is_active else img_off_path
-                
-                bg = (0, 128, 0) if is_active else (40, 40, 40)
-                status_text = f"{btn['label']}\n{'[ON]' if is_active else '[OFF]'}"
-                
-                img = render_key(deck_device, status_text, bg_color=bg, custom_image_path=active_path)
-            else:
-                img = render_key(deck_device, btn["label"], custom_image_path=img_off_path)
-                
+            if DEBUG_MODE and "dataref" in btn:
+                print(f"[DEBUG] Render Key {str_key} | Dataref: {btn['dataref']} | Raw Float: {current_value} | Matched State: '{str_value}' via {matched_via}")
+
+            label = state_data.get("label", btn.get("label", ""))
+            image_path = state_data.get("image")
+            bg_list = state_data.get("bg", [40, 40, 40])
+            bg_tuple = tuple(bg_list)
+
+            img = render_key(deck_device, label, bg_color=bg_tuple, custom_image_path=image_path)
             deck_device.set_key_image(key_index, img)
         else:
             blank_img = render_key(deck_device, "", bg_color=(0, 0, 0))
@@ -164,12 +166,19 @@ def key_change_callback(deck, key, state):
         return
     config = page_layout[str_key]
     
+    if DEBUG_MODE:
+        print(f"[DEBUG] Physical Key Action | Index: {str_key} | State: {'PRESSED' if state else 'RELEASED'} | Current Page: {current_page}")
+
     if config["type"] == "nav" and state:
         current_page = config["target"]
+        if DEBUG_MODE:
+            print(f"[DEBUG] Page Navigator Swapped Context Target -> {current_page}")
         refresh_entire_deck()
         return
         
     if "vjoy" in config and config["vjoy"] in VJOY_MAP:
+        if DEBUG_MODE:
+            print(f"[DEBUG] Emitting Linux Virtual Input Event -> {config['vjoy']} Value: {1 if state else 0}")
         vjoy.emit(VJOY_MAP[config["vjoy"]], 1 if state else 0)
 
 # --- Background Telemetry Thread Loop ---
@@ -185,7 +194,7 @@ def dataref_listener():
     for index, ref_string in enumerate(monitored_refs):
         xp_net.request_dataref(ref_string, index=index, freq=10)
         
-    print(f"Network backend monitoring {len(monitored_refs)} dynamic simulation points.")
+    print(f"Network backend scanning {len(monitored_refs)} raw dataref targets.")
     
     while True:
         if deck_device:
@@ -196,13 +205,10 @@ def dataref_listener():
                 if ref_string in incoming_data:
                     raw_val = incoming_data[ref_string]
                     
-                    if "autopilot_mode" in ref_string:
-                        is_active = (raw_val == 2)
-                    else:
-                        is_active = (raw_val > 0)
-                        
-                    if dataref_cache.get(ref_string) != is_active:
-                        dataref_cache[ref_string] = is_active
+                    if dataref_cache.get(ref_string) != raw_val:
+                        if DEBUG_MODE:
+                            print(f"[DEBUG] Telemetry Delta | Dataref: {ref_string} | Old: {dataref_cache.get(ref_string)} -> New Live Float: {raw_val}")
+                        dataref_cache[ref_string] = raw_val
                         changed = True
             if changed:
                 refresh_entire_deck()
@@ -211,7 +217,17 @@ def dataref_listener():
 
 # --- Runtime Execution Core ---
 def main():
-    global deck_device
+    global deck_device, DEBUG_MODE
+    
+    # Configure command line argument processing 
+    parser = argparse.ArgumentParser(description="X-Plane Stream Deck Virtual Flight Controller Engine")
+    parser.add_argument("--debug", action="store_true", help="Enable terminal trace logging of network and hardware states")
+    args = parser.parse_args()
+    
+    if args.debug:
+        DEBUG_MODE = True
+        print("[DEBUG] Diagnostic trace output initialized.")
+        
     load_external_configuration()
     
     streamdecks = DeviceManager().enumerate()

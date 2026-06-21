@@ -3,34 +3,48 @@
   "pages": {
     "MAIN": {
       "0": {
-        "label": "AP",
         "type": "toggle",
         "dataref": "sim/cockpit/autopilot/autopilot_mode",
         "vjoy": "BTN_0",
-        "image": {
-          "on": "assets/ap_connected.png",
-          "off": "assets/ap_disconnected.png"
+        "states": {
+          "0.0": { "label": "AP\n[OFF]", "image": "assets/autobilot_disconnected.png", "bg": [40, 40, 40] },
+          "1.0": { "label": "AP\n[FD]", "image": "assets/ap_fd.png", "bg": [0, 50, 150] },
+          "2.0": { "label": "AP\n[ENG]", "image": "assets/autobilot_connected.png", "bg": [0, 128, 0] },
+          "fallback": { "label": "AP\n[ERR]", "image": null, "bg": [128, 0, 0] }
+        }
+      },
+      "1": {
+        "type": "toggle",
+        "dataref": "sim/cockpit2/autopilot/flight_director_mode",
+        "vjoy": "BTN_1",
+        "states": {
+          "0.0": { "label": "FD\nOFF", "image": null, "bg": [40, 40, 40] },
+          "1.0": { "label": "FD\nON", "image": "assets/fd_on.png", "bg": [0, 128, 0] },
+          "fallback": { "label": "FD\n---", "image": null, "bg": [40, 40, 40] }
         }
       },
       "14": {
-        "label": "Comms\n-->",
         "type": "nav",
         "target": "COMMS",
-        "image": null
+        "states": {
+          "fallback": { "label": "Comms\n-->", "image": null, "bg": [0, 50, 150] }
+        }
       }
     },
     "COMMS": {
       "0": {
-        "label": "COM1\nFlip",
         "type": "momentary",
         "vjoy": "BTN_2",
-        "image": null
+        "states": {
+          "fallback": { "label": "COM1\nFlip", "image": null, "bg": [40, 40, 40] }
+        }
       },
       "14": {
-        "label": "<--\nBack",
         "type": "nav",
         "target": "MAIN",
-        "image": null
+        "states": {
+          "fallback": { "label": "<--\nBack", "image": null, "bg": [0, 50, 150] }
+        }
       }
     }
   }
