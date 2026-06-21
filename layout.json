@@ -7,14 +7,10 @@
         "type": "toggle",
         "dataref": "sim/cockpit/autopilot/autopilot_mode",
         "vjoy": "BTN_0",
-        "image": null
-      },
-      "1": {
-        "label": "FD",
-        "type": "toggle",
-        "dataref": "sim/cockpit2/autopilot/flight_director_mode",
-        "vjoy": "BTN_1",
-        "image": "assets/fd_icon.png"
+        "image": {
+          "on": "assets/ap_connected.png",
+          "off": "assets/ap_disconnected.png"
+        }
       },
       "14": {
         "label": "Comms\n-->",
@@ -28,12 +24,6 @@
         "label": "COM1\nFlip",
         "type": "momentary",
         "vjoy": "BTN_2",
-        "image": null
-      },
-      "1": {
-        "label": "NAV1\nFlip",
-        "type": "momentary",
-        "vjoy": "BTN_3",
         "image": null
       },
       "14": {
