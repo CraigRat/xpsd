@@ -1,4 +1,6 @@
+import os
 import time
+import json
 import threading
 import socket
 import struct
@@ -7,37 +9,35 @@ from StreamDeck.DeviceManager import DeviceManager
 from StreamDeck.ImageHelpers import PILHelper
 import uinput
 
+# --- Mapping String Configs to Linux uinput Constants ---
+VJOY_MAP = {
+    "BTN_0": uinput.BTN_0, "BTN_1": uinput.BTN_1, "BTN_2": uinput.BTN_2, "BTN_3": uinput.BTN_3,
+    "BTN_4": uinput.BTN_4, "BTN_5": uinput.BTN_5, "BTN_6": uinput.BTN_6, "BTN_7": uinput.BTN_7,
+}
+
 # --- X-Plane UDP Network Driver ---
 class XPlaneUDP:
     def __init__(self, xp_ip="127.0.0.1", xp_port=49000, listen_port=49001):
         self.xp_address = (xp_ip, xp_port)
         self.listen_port = listen_port
-        
-        # Instantiate bidirectional UDP network socket
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind(("0.0.0.0", self.listen_port))
         self.sock.settimeout(0.5)
-        
-        self.datarefs = {}  # Map indices to Dataref strings
+        self.datarefs = {}
 
     def request_dataref(self, dataref_string, index, freq=10):
-        """Sends an RREF packet subscription block commanding X-Plane to stream updates."""
         self.datarefs[index] = dataref_string
-        
-        # Format string spec: 4s (command), i (freq), i (index tracking ID), 400s (padded string block)
         cmd = b"RREF\x00"
         msg = struct.pack("<4sii400s", cmd, freq, index, dataref_string.encode('utf-8'))
         self.sock.sendto(msg, self.xp_address)
 
     def read_incoming_data(self):
-        """Unpacks active floating-point packets sent from the simulator environment."""
         results = {}
         try:
             data, _ = self.sock.recvfrom(4096)
             if data.startswith(b"RREF"):
                 payload = data[5:]
                 num_values = len(payload) // 8
-                
                 for i in range(num_values):
                     chunk = payload[i*8 : (i+1)*8]
                     if len(chunk) == 8:
@@ -47,48 +47,60 @@ class XPlaneUDP:
         except socket.timeout:
             pass  
         except Exception as e:
-            print(f"Network processing exception: {e}")
-            
+            print(f"Network processing error: {e}")
         return results
 
-# --- Virtual Hardware Definition ---
-ALL_VIRTUAL_BUTTONS = [uinput.BTN_0, uinput.BTN_1, uinput.BTN_2, uinput.BTN_3]
-vjoy = uinput.Device(ALL_VIRTUAL_BUTTONS, name="StreamDeck-Virtual-Joystick")
-
-# --- Application UI & State Mapping ---
+# --- Global State Framework Containers ---
+CONFIG_PATH = "layout.json"
 current_page = "MAIN"
 dataref_cache = {}
 deck_device = None
 xp_net = XPlaneUDP()
+PAGES = {}
+vjoy = None
 
-AP_MODE_REF = "sim/cockpit/autopilot/autopilot_mode"
-FD_MODE_REF = "sim/cockpit2/autopilot/flight_director_mode"
-
-PAGES = {
-    "MAIN": {
-        0: {"label": "AP", "type": "toggle", "dataref": AP_MODE_REF, "vjoy": uinput.BTN_0},
-        1: {"label": "FD", "type": "toggle", "dataref": FD_MODE_REF, "vjoy": uinput.BTN_1},
-        14: {"label": "Comms\n-->", "type": "nav", "target": "COMMS"}
-    },
-    "COMMS": {
-        0: {"label": "COM1\nFlip", "type": "momentary", "vjoy": uinput.BTN_2},
-        1: {"label": "NAV1\nFlip", "type": "momentary", "vjoy": uinput.BTN_3},
-        14: {"label": "<--\nBack", "type": "nav", "target": "MAIN"}
-    }
-}
+def load_external_configuration():
+    global PAGES, current_page, vjoy
+    if not os.path.exists(CONFIG_PATH):
+        raise FileNotFoundError(f"Configuration profile layout file missing: {CONFIG_PATH}")
+        
+    with open(CONFIG_PATH, "r") as f:
+        config_data = json.load(f)
+        
+    PAGES = config_data["pages"]
+    current_page = config_data.get("current_page", "MAIN")
+    
+    required_vjoys = set()
+    for page_name, layout in PAGES.items():
+        for key_idx, btn in layout.items():
+            if "vjoy" in btn and btn["vjoy"] in VJOY_MAP:
+                required_vjoys.add(VJOY_MAP[btn["vjoy"]])
+                
+    if not required_vjoys:
+        required_vjoys.add(uinput.BTN_0)
+        
+    vjoy = uinput.Device(list(required_vjoys), name="StreamDeck-Virtual-Joystick")
+    print(f"Loaded {len(PAGES)} pages. Virtual joystick initialized with {len(required_vjoys)} buttons.")
 
 # --- Canvas Rendering Engine ---
-def render_key(deck, label, bg_color=(40, 40, 40)):
-    """Dynamically creates key bitmaps safely across multiple streamdeck library API versions."""
+def get_deck_dimensions(deck):
     geom = deck.key_image_format()
-    
-    # Version-agnostic fallback tracking for hardware dimensions
-    width = geom.get("width") or geom.get("size_width")
-    height = geom.get("height") or geom.get("size_height")
-    if not width:
-        width = getattr(geom, "width", getattr(geom, "size_width", 72))
-        height = getattr(geom, "height", getattr(geom, "size_height", 72))
+    width = geom.get("width") or geom.get("size_width") or getattr(geom, "width", 72)
+    height = geom.get("height") or geom.get("size_height") or getattr(geom, "height", 72)
+    return width, height
 
+def render_key(deck, label, bg_color=(40, 40, 40), custom_image_path=None):
+    """Generates visual key assets, prioritizing local state-specific images over canvas fonts."""
+    width, height = get_deck_dimensions(deck)
+    
+    if custom_image_path and os.path.exists(custom_image_path):
+        try:
+            image = Image.open(custom_image_path).resize((width, height)).convert("RGB")
+            return PILHelper.to_native_format(deck, image)
+        except Exception as e:
+            print(f"Failed to load image asset {custom_image_path}: {e}")
+
+    # Fallback layout if image path is null or target file is missing
     image = Image.new("RGB", (width, height), bg_color)
     draw = ImageDraw.Draw(image)
     try:
@@ -100,81 +112,111 @@ def render_key(deck, label, bg_color=(40, 40, 40)):
     return PILHelper.to_native_format(deck, image)
 
 def refresh_entire_deck():
-    """Wipes active key layout buffers and parses structural data arrays matching the page context."""
     global current_page, deck_device, dataref_cache
     if not deck_device:
         return
-    page_layout = PAGES[current_page]
+    page_layout = PAGES.get(current_page, {})
     
     for key_index in range(deck_device.key_count()):
-        if key_index in page_layout:
-            button_config = page_layout[key_index]
-            if button_config["type"] == "nav":
-                img = render_key(deck_device, button_config["label"], bg_color=(0, 50, 150))
-            elif button_config["type"] == "toggle" and "dataref" in button_config:
-                is_active = dataref_cache.get(button_config["dataref"], False)
+        str_key = str(key_index)
+        
+        if str_key in page_layout:
+            btn = page_layout[str_key]
+            raw_image_config = btn.get("image")
+            
+            # Resolve image configuration type (String, Dictionary or Null)
+            img_on_path = None
+            img_off_path = None
+            if isinstance(raw_image_config, dict):
+                img_on_path = raw_image_config.get("on")
+                img_off_path = raw_image_config.get("off")
+            elif isinstance(raw_image_config, str):
+                img_on_path = raw_image_config
+                img_off_path = raw_image_config
+
+            if btn["type"] == "nav":
+                bg = (0, 50, 150)
+                img = render_key(deck_device, btn["label"], bg_color=bg, custom_image_path=img_off_path)
+                
+            elif btn["type"] == "toggle" and "dataref" in btn:
+                is_active = dataref_cache.get(btn["dataref"], False)
+                active_path = img_on_path if is_active else img_off_path
+                
                 bg = (0, 128, 0) if is_active else (40, 40, 40)
-                status_text = f"{button_config['label']}\n{'[ON]' if is_active else '[OFF]'}"
-                img = render_key(deck_device, status_text, bg_color=bg)
+                status_text = f"{btn['label']}\n{'[ON]' if is_active else '[OFF]'}"
+                
+                img = render_key(deck_device, status_text, bg_color=bg, custom_image_path=active_path)
             else:
-                img = render_key(deck_device, button_config["label"])
+                img = render_key(deck_device, btn["label"], custom_image_path=img_off_path)
+                
             deck_device.set_key_image(key_index, img)
         else:
             blank_img = render_key(deck_device, "", bg_color=(0, 0, 0))
             deck_device.set_key_image(key_index, blank_img)
 
-# --- Hardware Key Event Callbacks ---
+# --- Physical Key Event Callbacks ---
 def key_change_callback(deck, key, state):
     global current_page
-    page_layout = PAGES[current_page]
-    if key not in page_layout:
+    page_layout = PAGES.get(current_page, {})
+    str_key = str(key)
+    
+    if str_key not in page_layout:
         return
-    config = page_layout[key]
+    config = page_layout[str_key]
     
     if config["type"] == "nav" and state:
         current_page = config["target"]
         refresh_entire_deck()
         return
         
-    if "vjoy" in config:
-        vjoy.emit(config["vjoy"], 1 if state else 0)
+    if "vjoy" in config and config["vjoy"] in VJOY_MAP:
+        vjoy.emit(VJOY_MAP[config["vjoy"]], 1 if state else 0)
 
 # --- Background Telemetry Thread Loop ---
 def dataref_listener():
     global deck_device, dataref_cache
     
-    # Establish network listeners for tracked cockpit metrics
-    xp_net.request_dataref(AP_MODE_REF, index=0, freq=10)
-    xp_net.request_dataref(FD_MODE_REF, index=1, freq=10)
+    monitored_refs = set()
+    for page_name, layout in PAGES.items():
+        for key_idx, btn in layout.items():
+            if "dataref" in btn and btn["dataref"]:
+                monitored_refs.add(btn["dataref"])
+                
+    for index, ref_string in enumerate(monitored_refs):
+        xp_net.request_dataref(ref_string, index=index, freq=10)
+        
+    print(f"Network backend monitoring {len(monitored_refs)} dynamic simulation points.")
     
     while True:
         if deck_device:
             incoming_data = xp_net.read_incoming_data()
             changed = False
             
-            if AP_MODE_REF in incoming_data:
-                is_ap_on = incoming_data[AP_MODE_REF] == 2
-                if dataref_cache.get(AP_MODE_REF) != is_ap_on:
-                    dataref_cache[AP_MODE_REF] = is_ap_on
-                    changed = True
+            for ref_string in monitored_refs:
+                if ref_string in incoming_data:
+                    raw_val = incoming_data[ref_string]
                     
-            if FD_MODE_REF in incoming_data:
-                is_fd_on = incoming_data[FD_MODE_REF] > 0
-                if dataref_cache.get(FD_MODE_REF) != is_fd_on:
-                    dataref_cache[FD_MODE_REF] = is_fd_on
-                    changed = True
-            
+                    if "autopilot_mode" in ref_string:
+                        is_active = (raw_val == 2)
+                    else:
+                        is_active = (raw_val > 0)
+                        
+                    if dataref_cache.get(ref_string) != is_active:
+                        dataref_cache[ref_string] = is_active
+                        changed = True
             if changed:
                 refresh_entire_deck()
                 
         time.sleep(0.02)
 
-# --- Main Runtime Routine ---
+# --- Runtime Execution Core ---
 def main():
     global deck_device
+    load_external_configuration()
+    
     streamdecks = DeviceManager().enumerate()
     if not streamdecks:
-        print("Hardware Initialization Error: Missing Elgato Stream Deck device interfaces.")
+        print("Hardware Error: Missing active Elgato Stream Deck device interfaces.")
         return
 
     deck_device = streamdecks[0]
@@ -187,7 +229,6 @@ def main():
     net_thread = threading.Thread(target=dataref_listener, daemon=True)
     net_thread.start()
     
-    print("Bridge connection live. Terminate program loop via Ctrl+C.")
     try:
         while True:
             time.sleep(1)
