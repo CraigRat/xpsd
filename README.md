@@ -56,18 +56,18 @@ How to Bind Controls in X-Plane 12
 
 Once your environment configurations match and your script executes successfully, wire the outputs straight into X-Plane's settings:
 
-    Launch your bridge backend via: python xpsd.py. Your Stream Deck keys will instantly illuminate.
+Launch your bridge backend via: python xpsd.py. Your Stream Deck keys will instantly illuminate.
 
-    Fire up X-Plane 12 and cross-navigate into Settings > Joystick.
+Fire up X-Plane 12 and cross-navigate into Settings > Joystick.
 
-    Under the devices tab array, select StreamDeck-Virtual-Joystick.
+Under the devices tab array, select StreamDeck-Virtual-Joystick.
 
-    Press a target physical key on your deck (e.g., the AP key).
+Press a target physical key on your deck (e.g., the AP key).
 
-    X-Plane will immediately highlight a new unmapped hardware signal. Allocate that input code string straight to your required operational command path:
+X-Plane will immediately highlight a new unmapped hardware signal. Allocate that input code string straight to your required operational command path:
 
-        Button 0 (AP) → Map to command: sim/autopilot/servos_toggle
+    Button 0 (AP) → Map to command: sim/autopilot/servos_toggle
 
-        Button 1 (FD) → Map to command: sim/autopilot/fdir_toggle
+    Button 1 (FD) → Map to command: sim/autopilot/fdir_toggle
 
-    Click Done and step back into the flight deck. Flipping aircraft panel buttons manually with your hardware or your mouse will now instantly synchronize status imagery back and forth.
+Click Done and step back into the flight deck. Flipping aircraft panel buttons manually with your hardware or your mouse will now instantly synchronize status imagery back and forth.
