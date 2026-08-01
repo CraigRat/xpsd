@@ -1,4 +1,5 @@
 {
+  "aircraft": "Cessna 172",
   "current_page": "MAIN",
   "pages": {
     "MAIN": {
@@ -11,6 +12,20 @@
           "on": "assets/ap_connected.png",
           "off": "assets/ap_disconnected.png"
         }
+      },
+      "1": {
+        "mode": "write_only",
+        "label": "PITCH\nTRIM UP",
+        "vjoy": "BTN_3",
+        "bg": [45, 45, 55],
+        "image": null
+      },
+      "2": {
+        "mode": "write_only",
+        "label": "PITCH\nTRIM DN",
+        "vjoy": "BTN_4",
+        "bg": [45, 45, 55],
+        "image": null
       },
       "14": {
         "label": "Comms\n-->",
