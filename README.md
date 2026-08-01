@@ -1,73 +1,159 @@
-X-Plane 12 Stream Deck Bridge for Linux
+# XPSD - X-Plane Stream Deck Bridge for Linux
 
-This project creates a bidirectional bridge between an Elgato Stream Deck and X-Plane 12 on Linux. It emulates a virtual USB joystick device using the Linux kernel uinput subsystem for input mappings while handling native, raw X-Plane UDP network packets (RREF) to dynamically update button backgrounds and status text using Pillow.
-Hardware & OS Prerequisites
+`xpsd` is a lightweight, asynchronous Python bridge that connects an **Elgato Stream Deck** directly to **X-Plane 12** on Linux. It translates hardware button presses into Linux virtual joystick inputs (`uinput`) while receiving live UDP telemetry (`RREF`) from X-Plane to update key displays and LED indicators dynamically.
 
-This guide is designed for Linux distributions (e.g., Arch Linux, Ubuntu) utilizing a Python virtual environment (venv).
-1. Kernel Module Loading (Fixes "No such device")
+---
 
-The Linux kernel needs to have the uinput module loaded into memory to create virtual controllers.
+## Features
 
-To load the module immediately:
-Bash
+* **3 Dynamic Button Modes**:
+* `write_only`: Direct command execution (e.g., pitch trim up/down) without telemetry tracking.
+* `toggle_led`: State-monitored toggle buttons with configurable top/bottom LED indicator bars.
+* `read_only`: Real-time telemetry display (e.g., elevator trim values, flap angles).
 
-sudo modprobe uinput
 
-To force the module to load automatically every time your system boots up:
-Bash
+* **Aircraft Profile System**: Easily load distinct JSON button layouts per aircraft using `--config`.
+* **Dynamic uinput Driver**: Maps physical Stream Deck keys directly to Linux kernel virtual joystick devices.
+* **Port Conflict Isolated**: Listens on UDP port `49005` to bypass native X-Plane loopback locks.
 
-sudo tee /etc/modules-load.d/uinput.conf << 'EOF'
-uinput
-EOF
+---
 
-2. Linux System Permissions (Fixes "Permission denied")
+## Directory Structure
+```text
+xpsd/
+├── xpsd.py            # Main Python bridge runtime
+├── xpsd.sh            # Automated Linux launch script
+├── layout.json        # Default layout configuration
+├── python/            # Python virtual environment (venv)
+├── profiles/          # Aircraft configuration profiles
+│   ├── c172.json
+│   └── b737.json
+└── assets/            # Key icons and custom graphics
+```
+---
 
-By default, the raw USB hardware nodes and virtual input streams are root-only. Run these commands to grant your local user profile access without using sudo:
-Bash
+## System Requirements & Prerequisites
 
-# Create unified udev rules for Elgato hardware and uinput
-sudo tee /etc/udev/rules.d/99-streamdeck-uinput.rules << 'EOF'
-KERNEL=="uinput", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"
-SUBSYSTEMS=="usb", ATTRS{idVendor}=0fd9, MODE="0666", GROUP="input"
-EOF
+### 1. Linux Kernel Permissions (`uinput`)
 
-# Add your user to the input system group
+`xpsd` uses `uinput` to act as a virtual game controller. Ensure your user has permissions to write to `/dev/uinput`:
+
+```bash
+# Add your user to the input group
 sudo usermod -aG input $USER
 
-    ⚠️ CRITICAL: You must log out of your Linux desktop session and log back in (or reboot) for these group assignment modifications to actively apply.
+# Configure udev rule for uinput permissions
+echo 'KERNEL=="uinput", MODE="0660", GROUP="input", OPTIONS+="static_node=uinput"' | sudo tee /etc/udev/rules.d/99-uinput.rules
 
-Installation & Environment Setup
+# Reload udev rules
+sudo udevadm control --reload-rules && sudo udevadm trigger
 
-Navigate to your target directory, initialize your isolated virtual environment, and install the required hardware wrappers and rendering dependencies:
-Bash
+```
 
-# Clone or create your project workspace
-mkdir -p ~/XPlane-StreamDeck && cd ~/XPlane-StreamDeck
+*Note: You may need to log out and log back in for group changes to take effect.*
 
-# Set up and activate python venv
-python3 -m venv xpsd
-source xpsd/bin/activate
+---
 
-# Install essential dependencies
-pip install python-uinput streamdeck Pillow
+## Virtual Environment Setup
+
+Set up the project virtual environment inside the `python/` subfolder:
+
+```bash
+# Navigate to project directory
+cd ~/Projects/xpsd
+
+# Create virtual environment in the 'python' folder
+python3 -m venv python
+
+# Activate virtual environment
+source python/bin/activate
+
+# Upgrade pip and install required dependencies
+pip install --upgrade pip
+pip install streamdeck pillow python-uinput
+
+```
+
+---
+
+## X-Plane 12 Network Configuration
+
+To allow `xpsd` and X-Plane 12 to talk over UDP local loopback, configure the following inside X-Plane:
+
+1. Launch **X-Plane 12** and load into a flight deck.
+2. Navigate to **Settings > Network**.
+3. **Inbound Port**: Ensure **Port 49000** is set to accept incoming connections.
+4. **Datarefs Output**: Open the **Datarefs Network Settings** window and add a client destination:
+* **IP Address:** `127.0.0.1`
+* **Port:** `49005`
+* **Enabled:** Checked
 
 
-How to Bind Controls in X-Plane 12
 
-Once your environment configurations match and your script executes successfully, wire the outputs straight into X-Plane's settings:
+---
 
-Launch your bridge backend via: python xpsd.py. Your Stream Deck keys will instantly illuminate.
+## Configuration Profiles (`layout.json`)
 
-Fire up X-Plane 12 and cross-navigate into Settings > Joystick.
+Profiles define page layouts and button behavior. Button modes are structured as follows:
 
-Under the devices tab array, select StreamDeck-Virtual-Joystick.
+```json
+{
+  "aircraft": "Cessna 172",
+  "current_page": "MAIN",
+  "pages": {
+    "MAIN": {
+      "0": {
+        "mode": "write_only",
+        "label": "TRIM\nUP",
+        "vjoy": "BTN_0",
+        "bg": [40, 40, 40]
+      },
+      "1": {
+        "mode": "toggle_led",
+        "dataref": "sim/cockpit/autopilot/autopilot_mode",
+        "vjoy": "BTN_1",
+        "label": "AP ENG",
+        "led": {
+          "position": "bottom",
+          "height": 10,
+          "on_value": "2.0",
+          "color_on": [0, 255, 0],
+          "color_off": [60, 60, 60]
+        }
+      },
+      "2": {
+        "mode": "read_only",
+        "dataref": "sim/cockpit2/controls/elevator_trim",
+        "label_format": "TRIM\n{val:.2f}",
+        "bg": [20, 20, 30]
+      }
+    }
+  }
+}
 
-Press a target physical key on your deck (e.g., the AP key).
+```
 
-X-Plane will immediately highlight a new unmapped hardware signal. Allocate that input code string straight to your required operational command path:
+---
 
-    Button 0 (AP) → Map to command: sim/autopilot/servos_toggle
+## How to Run
 
-    Button 1 (FD) → Map to command: sim/autopilot/fdir_toggle
+Make the bash launcher executable:
 
-Click Done and step back into the flight deck. Flipping aircraft panel buttons manually with your hardware or your mouse will now instantly synchronize status imagery back and forth.
+```bash
+chmod +x xpsd.sh
+
+```
+
+### Launch Sequence
+
+1. Start **X-Plane 12** and load into the cockpit.
+2. Run `xpsd.sh` using your desired profile:
+
+```bash
+# Launch with default C172 profile
+./xpsd.sh profiles/c172.json
+
+# Launch with diagnostic trace logging enabled
+./xpsd.sh profiles/c172.json --debug
+
+```
