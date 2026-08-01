@@ -4,7 +4,7 @@
 
 # 1. Set Project & Venv Directory Paths
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-VENV_PATH="${PROJECT_DIR}/xpsd"  # Adjust if your venv folder is named differently
+VENV_PATH="${PROJECT_DIR}/python"  # Adjust if your venv folder is named differently
 
 # 2. Default Profile Configuration
 PROFILE="${1:-profiles/c172.json}"
