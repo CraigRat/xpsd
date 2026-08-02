@@ -19,10 +19,17 @@ PAGES = {}
 vjoy = None
 DEBUG_MODE = False  
 
-VJOY_MAP = {
-    "BTN_0": uinput.BTN_0, "BTN_1": uinput.BTN_1, "BTN_2": uinput.BTN_2, "BTN_3": uinput.BTN_3,
-    "BTN_4": uinput.BTN_4, "BTN_5": uinput.BTN_5, "BTN_6": uinput.BTN_6, "BTN_7": uinput.BTN_7,
-}
+# Linux Kernel input event type for keys/buttons is 1 (EV_KEY)
+EV_KEY = 1
+
+# Generate 256 virtual button event tuples starting at code 256 (BTN_0) up to 511 (BTN_255)
+ALL_VIRTUAL_BUTTONS = tuple((EV_KEY, 256 + i) for i in range(256))
+
+# Map string names "BTN_0" through "BTN_255" to their uinput event tuples
+VJOY_MAP = {f"BTN_{i}": (EV_KEY, 256 + i) for i in range(256)}
+
+# Initialize the virtual device with all 256 buttons available
+vjoy = uinput.Device(ALL_VIRTUAL_BUTTONS, name="StreamDeck-Virtual-Joystick")
 
 # --- X-Plane UDP Network Driver ---
 class XPlaneUDP:
