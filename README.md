@@ -13,7 +13,7 @@ The project includes **XPSD Studio** (`xpsd_gui.py`), a dark-themed Tkinter conf
 | **`xpsd.py`** | CLI hardware bridge connecting the physical Stream Deck to Linux `uinput` virtual inputs, X-Plane 12 UDP `RREF` telemetry, direct UDP `CMND` / `DREF` writes, and animated key rendering. Also supports `--sync-datarefs` and `--recover`. |
 | **`xpsd_gui.py`** | **XPSD Studio** — Dark Tkinter configurator with a 5 × 3 emulator, drag-and-drop key swapping, live feedback simulator, X-Plane API dataref/command browser, animated GIF builder/uploader, and backup manager. |
 | **`xpsd_core.py`** | Shared library providing v1/v2 profile schema normalization, corruption detection and recovery, atomic JSON writes (`tempfile` + `fsync` + `os.replace`), timestamped backup rotation, button visual resolution, animated image utilities, and X-Plane Web API / `DataRefs.txt` catalog management. |
-| **`xpsd.sh`** | Linux launcher script that auto-detects local virtualenvs (`python/`, `.venv/`, `venv/`) and starts the CLI bridge, Studio GUI (`--gui`), or dataref sync (`--sync-datarefs`). |
+| **`xpsd.sh`** | Linux launcher script that auto-detects local virtualenvs (`python/`, `.venv/`, `venv/`) and starts the Studio GUI by default, the CLI bridge (`--cli`), or dataref sync (`--sync-datarefs`). |
 | **`tests/test_xpsd_core.py`** | `unittest` suite covering schema normalization, backup/restore lifecycle, corrupted-config recovery, animated GIF handling, X-Plane API v2/v1 sync, and UDP `RREF` packet formatting. |
 
 ---
@@ -86,12 +86,12 @@ Tkinter is included with standard Python 3 installations (on Debian/Ubuntu: `sud
 
 ## How to Run
 
-### Launch XPSD Studio (GUI)
+### Launch XPSD Studio (GUI — Default)
 
 ```bash
-# Via launcher script
-./xpsd.sh --gui
-./xpsd.sh --gui profiles/c172.json
+# Via launcher script (opens Studio GUI by default)
+./xpsd.sh
+./xpsd.sh profiles/c172.json
 
 # Or directly
 python3 xpsd_gui.py
@@ -102,12 +102,13 @@ python3 xpsd_gui.py --config profiles/c172.json
 
 ```bash
 # Launch with default C172 profile
-./xpsd.sh profiles/c172.json
+./xpsd.sh --cli
+./xpsd.sh --cli profiles/c172.json
 
-# Launch with diagnostic trace logging enabled
+# Launch with diagnostic trace logging enabled (implies --cli)
 ./xpsd.sh profiles/c172.json --debug
 
-# Auto-recover from the newest valid backup if the profile JSON is corrupted
+# Auto-recover from the newest valid backup if the profile JSON is corrupted (implies --cli)
 ./xpsd.sh profiles/c172.json --recover
 
 # Or directly via Python

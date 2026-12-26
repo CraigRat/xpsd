@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# xpsd.sh — XPSD Linux Launcher for the Stream Deck CLI Bridge & Studio GUI
+# xpsd.sh — XPSD Linux Launcher for XPSD Studio GUI & Stream Deck CLI Bridge
 #
 # Purpose:
 #   Resolves the project directory, activates an optional local virtualenv
-#   (python/ or .venv/ or venv/), and launches either:
-#     - XPSD Studio GUI (`xpsd_gui.py`) when `--gui` is passed
+#   (python/, .venv/, or venv/), and launches:
+#     - XPSD Studio GUI (`xpsd_gui.py`) by default (or when `--gui` is passed)
+#     - Stream Deck CLI runtime bridge (`xpsd.py`) when `--cli` / `--bridge`
+#       (or bridge flags `--debug` / `--recover`) is passed
 #     - X-Plane 12 Web API dataref sync (`xpsd.py --sync-datarefs`)
-#     - Stream Deck runtime bridge (`xpsd.py`) with a chosen profile JSON
 #
 # Usage:
-#   ./xpsd.sh [profile.json] [--debug] [--recover]
-#   ./xpsd.sh --gui [profile.json]
+#   ./xpsd.sh [profile.json]
+#   ./xpsd.sh --cli [profile.json] [--debug] [--recover]
 #   ./xpsd.sh --sync-datarefs [--api-url http://127.0.0.1:8086]
 #   ./xpsd.sh --help
 # ==============================================================================
@@ -22,15 +23,16 @@ set -euo pipefail
 show_usage() {
     cat <<'EOF'
 Usage:
-  ./xpsd.sh [profile.json] [--debug] [--recover]
-  ./xpsd.sh --gui [profile.json]
+  ./xpsd.sh [profile.json]                                 (launches Studio GUI by default)
+  ./xpsd.sh --cli [profile.json] [--debug] [--recover]     (launches CLI hardware bridge)
   ./xpsd.sh --sync-datarefs [--api-url URL]
   ./xpsd.sh --help
 
 Options:
-  --gui              Launch the dark Tkinter XPSD Studio configurator.
-  --debug            Enable diagnostic trace logging in xpsd.py.
-  --recover          Auto-restore the newest valid backup if the profile JSON is corrupted.
+  --gui              Launch the dark Tkinter XPSD Studio configurator (default).
+  --cli, --bridge    Launch the Stream Deck CLI runtime bridge (xpsd.py).
+  --debug            Enable diagnostic trace logging in xpsd.py (implies --cli).
+  --recover          Auto-restore the newest valid backup if corrupted (implies --cli).
   --sync-datarefs    Pull datarefs and commands from X-Plane 12 Web API into datarefs_cache.json.
   --api-url URL      Base URL for X-Plane 12 Web API (default: http://127.0.0.1:8086).
   -h, --help         Show this help message.
@@ -52,8 +54,9 @@ for venvCandidate in "${projectDir}/python" "${projectDir}/.venv" "${projectDir}
     fi
 done
 
-# 3. Parse CLI arguments cleanly
-guiMode=false
+# 3. Parse CLI arguments cleanly (Studio GUI is the default mode)
+guiMode=true
+explicitGui=false
 syncMode=false
 debugFlag=""
 recoverFlag=""
@@ -68,12 +71,22 @@ while [ $# -gt 0 ]; do
             ;;
         --gui)
             guiMode=true
+            explicitGui=true
+            ;;
+        --cli|--bridge)
+            guiMode=false
             ;;
         --debug)
             debugFlag="--debug"
+            if [ "${explicitGui}" = false ]; then
+                guiMode=false
+            fi
             ;;
         --recover)
             recoverFlag="--recover"
+            if [ "${explicitGui}" = false ]; then
+                guiMode=false
+            fi
             ;;
         --sync-datarefs)
             syncMode=true
@@ -118,7 +131,7 @@ if [ "${syncMode}" = true ]; then
     exec "${pyBin}" xpsd.py "${syncArgs[@]}"
 fi
 
-# 5. Launch dark Tkinter configurator when --gui is passed
+# 5. Launch dark Tkinter configurator by default (or when --gui is passed)
 if [ "${guiMode}" = true ]; then
     echo "[xpsd] Starting XPSD Studio GUI..."
     if [ -n "${profilePath}" ]; then
