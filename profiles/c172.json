@@ -1,51 +1,668 @@
 {
-  "aircraft": "Cessna 172",
+  "schema_version": 2,
+  "name": "Cessna C172 Skylane",
+  "aircraft": "Cessna C172 Skylane",
+  "category": "X-Plane",
+  "description": "",
+  "telemetry": {
+    "enabled": true,
+    "type": "xplane_udp",
+    "xp_ip": "127.0.0.1",
+    "xp_port": 49000,
+    "listen_port": 49005,
+    "xp_api_port": 8086,
+    "freq": 10
+  },
   "current_page": "MAIN",
   "pages": {
     "MAIN": {
       "0": {
+        "mode": "stateful",
         "label": "AP",
-        "type": "toggle",
+        "label_format": "{val:.2f}",
+        "bg": [
+          42,
+          46,
+          56
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "image": null,
+        "animation_fps": 10,
         "dataref": "sim/cockpit/autopilot/autopilot_mode",
         "vjoy": "BTN_0",
-        "image": {
-          "on": "assets/ap_connected.png",
-          "off": "assets/ap_disconnected.png"
-        }
+        "target": "",
+        "action": {
+          "type": "vjoy",
+          "vjoy": "BTN_0",
+          "hotkey": "",
+          "command": "",
+          "target": ""
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ]
+        },
+        "states": {
+          "2": {
+            "label": "AP\n2",
+            "image": "assets/ap_connected.png",
+            "bg": [
+              42,
+              46,
+              56
+            ],
+            "fg": [
+              240,
+              244,
+              250
+            ],
+            "animation_fps": 10
+          },
+          "1": {
+            "label": "AP\n1",
+            "image": "assets/ap_connected.png",
+            "bg": [
+              42,
+              46,
+              56
+            ],
+            "fg": [
+              240,
+              244,
+              250
+            ],
+            "animation_fps": 10
+          },
+          "0": {
+            "label": "AP\n0",
+            "image": "assets/ap_disconnected.png",
+            "bg": [
+              42,
+              46,
+              56
+            ],
+            "fg": [
+              240,
+              244,
+              250
+            ],
+            "animation_fps": 10
+          },
+          "fallback": {
+            "label": "AP",
+            "image": null,
+            "bg": [
+              42,
+              46,
+              56
+            ],
+            "fg": [
+              240,
+              244,
+              250
+            ],
+            "animation_fps": 10
+          }
+        },
+        "notes": ""
       },
       "1": {
         "mode": "write_only",
-        "label": "PITCH\nTRIM UP",
-        "vjoy": "BTN_3",
-        "bg": [45, 45, 55],
-        "image": null
+        "label": "NAV",
+        "label_format": "{val:.2f}",
+        "bg": [
+          45,
+          45,
+          55
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "vjoy": "BTN_5",
+        "target": "",
+        "action": {
+          "type": "vjoy",
+          "vjoy": "BTN_5",
+          "hotkey": "",
+          "command": "",
+          "target": ""
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ]
+        },
+        "states": {},
+        "notes": ""
       },
       "2": {
         "mode": "write_only",
-        "label": "PITCH\nTRIM DN",
-        "vjoy": "BTN_4",
-        "bg": [45, 45, 55],
-        "image": null
+        "label": "ALT",
+        "label_format": "{val:.2f}",
+        "bg": [
+          45,
+          45,
+          55
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "vjoy": "BTN_6",
+        "target": "",
+        "action": {
+          "type": "vjoy",
+          "vjoy": "BTN_6",
+          "hotkey": "",
+          "command": "",
+          "target": ""
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ]
+        },
+        "states": {},
+        "notes": ""
+      },
+      "3": {
+        "mode": "write_only",
+        "label": "HDG",
+        "label_format": "{val:.2f}",
+        "bg": [
+          45,
+          45,
+          55
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "vjoy": "BTN_7",
+        "target": "",
+        "action": {
+          "type": "vjoy",
+          "vjoy": "BTN_7",
+          "hotkey": "",
+          "command": "",
+          "target": ""
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ]
+        },
+        "states": {},
+        "notes": ""
+      },
+      "5": {
+        "mode": "write_only",
+        "label": "HDG\n+",
+        "label_format": "{val:.2f}",
+        "bg": [
+          45,
+          45,
+          55
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "vjoy": "BTN_8",
+        "target": "",
+        "action": {
+          "type": "vjoy",
+          "vjoy": "BTN_8",
+          "hotkey": "",
+          "command": "",
+          "target": ""
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ]
+        },
+        "states": {},
+        "notes": ""
+      },
+      "10": {
+        "mode": "write_only",
+        "label": "HDG\n-",
+        "label_format": "{val:.2f}",
+        "bg": [
+          45,
+          45,
+          55
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "vjoy": "BTN_9",
+        "target": "",
+        "action": {
+          "type": "vjoy",
+          "vjoy": "BTN_9",
+          "hotkey": "",
+          "command": "",
+          "target": ""
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ]
+        },
+        "states": {},
+        "notes": ""
+      },
+      "6": {
+        "mode": "write_only",
+        "label": "CRS\n+",
+        "label_format": "{val:.2f}",
+        "bg": [
+          45,
+          45,
+          55
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "vjoy": "BTN_10",
+        "target": "",
+        "action": {
+          "type": "vjoy",
+          "vjoy": "BTN_10",
+          "hotkey": "",
+          "command": "",
+          "target": ""
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ]
+        },
+        "states": {},
+        "notes": ""
+      },
+      "11": {
+        "mode": "write_only",
+        "label": "CRS\n-",
+        "label_format": "{val:.2f}",
+        "bg": [
+          45,
+          45,
+          55
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "vjoy": "BTN_11",
+        "target": "",
+        "action": {
+          "type": "vjoy",
+          "vjoy": "BTN_11",
+          "hotkey": "",
+          "command": "",
+          "target": ""
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ]
+        },
+        "states": {},
+        "notes": ""
       },
       "14": {
+        "mode": "nav",
         "label": "Comms\n-->",
-        "type": "nav",
+        "label_format": "{val:.2f}",
+        "bg": [
+          0,
+          0,
+          55
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "vjoy": "",
         "target": "COMMS",
-        "image": null
+        "action": {
+          "type": "nav",
+          "vjoy": "",
+          "hotkey": "",
+          "command": "",
+          "target": "COMMS"
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ]
+        },
+        "states": {},
+        "notes": ""
+      },
+      "13": {
+        "mode": "write_only",
+        "label": "PITCH\nTRIM DN",
+        "label_format": "{val:.2f}",
+        "bg": [
+          45,
+          45,
+          55
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "vjoy": "BTN_4",
+        "target": "",
+        "action": {
+          "type": "vjoy",
+          "vjoy": "BTN_4",
+          "hotkey": "",
+          "command": "",
+          "target": ""
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ]
+        },
+        "states": {},
+        "notes": ""
+      },
+      "8": {
+        "mode": "write_only",
+        "label": "PITCH\nTRIM UP",
+        "label_format": "{val:.2f}",
+        "bg": [
+          45,
+          45,
+          55
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "vjoy": "BTN_3",
+        "target": "",
+        "action": {
+          "type": "vjoy",
+          "vjoy": "BTN_3",
+          "hotkey": "",
+          "command": "",
+          "target": ""
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ]
+        },
+        "states": {},
+        "notes": ""
       }
     },
     "COMMS": {
       "0": {
+        "mode": "write_only",
         "label": "COM1\nFlip",
-        "type": "momentary",
+        "label_format": "{val:.2f}",
+        "bg": [
+          42,
+          46,
+          56
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
         "vjoy": "BTN_2",
-        "image": null
+        "target": "",
+        "action": {
+          "type": "vjoy",
+          "vjoy": "BTN_2",
+          "hotkey": "",
+          "command": "",
+          "target": ""
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ]
+        },
+        "states": {},
+        "notes": ""
       },
       "14": {
+        "mode": "nav",
         "label": "<--\nBack",
-        "type": "nav",
+        "label_format": "{val:.2f}",
+        "bg": [
+          42,
+          46,
+          56
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "vjoy": "",
         "target": "MAIN",
-        "image": null
+        "action": {
+          "type": "nav",
+          "vjoy": "",
+          "hotkey": "",
+          "command": "",
+          "target": "MAIN"
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ]
+        },
+        "states": {},
+        "notes": ""
       }
     }
   }

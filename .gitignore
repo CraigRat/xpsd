@@ -1,5 +1,16 @@
-# Common names for Python virtual environments
+# Python virtual environments & bytecode
 venv/
 .venv/
 env/
 ENV/
+__pycache__/
+*.pyc
+*.pyo
+
+# Generated runtime data & local backups
+backups/
+datarefs_cache.json
+
+# Ignore custom profiles except the default c172.json
+profiles/*
+!profiles/c172.json

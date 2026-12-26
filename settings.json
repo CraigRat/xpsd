@@ -1,0 +1,12 @@
+{
+  "xp_ip": "127.0.0.1",
+  "xp_port": 49000,
+  "listen_port": 49005,
+  "xp_api_port": 8086,
+  "telemetry_freq": 10,
+  "max_backups": 25,
+  "backups_dir": "backups",
+  "last_profile": "profiles/c172.json",
+  "show_bindings_overlay": true,
+  "play_animations": true
+}

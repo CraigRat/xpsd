@@ -1,36 +1,155 @@
 #!/usr/bin/env bash
+# ==============================================================================
+# xpsd.sh — XPSD Linux Launcher for the Stream Deck CLI Bridge & Studio GUI
+#
+# Purpose:
+#   Resolves the project directory, activates an optional local virtualenv
+#   (python/ or .venv/ or venv/), and launches either:
+#     - XPSD Studio GUI (`xpsd_gui.py`) when `--gui` is passed
+#     - X-Plane 12 Web API dataref sync (`xpsd.py --sync-datarefs`)
+#     - Stream Deck runtime bridge (`xpsd.py`) with a chosen profile JSON
+#
+# Usage:
+#   ./xpsd.sh [profile.json] [--debug] [--recover]
+#   ./xpsd.sh --gui [profile.json]
+#   ./xpsd.sh --sync-datarefs [--api-url http://127.0.0.1:8086]
+#   ./xpsd.sh --help
+# ==============================================================================
 
-# --- XPSD Linux Launch Script ---
+set -euo pipefail
 
-# 1. Dynamically find current project directory
-PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Print CLI usage instructions and exit.
+show_usage() {
+    cat <<'EOF'
+Usage:
+  ./xpsd.sh [profile.json] [--debug] [--recover]
+  ./xpsd.sh --gui [profile.json]
+  ./xpsd.sh --sync-datarefs [--api-url URL]
+  ./xpsd.sh --help
 
-# 2. Virtual environment located in 'python' subfolder
-VENV_PATH="${PROJECT_DIR}/python" 
+Options:
+  --gui              Launch the dark Tkinter XPSD Studio configurator.
+  --debug            Enable diagnostic trace logging in xpsd.py.
+  --recover          Auto-restore the newest valid backup if the profile JSON is corrupted.
+  --sync-datarefs    Pull datarefs and commands from X-Plane 12 Web API into datarefs_cache.json.
+  --api-url URL      Base URL for X-Plane 12 Web API (default: http://127.0.0.1:8086).
+  -h, --help         Show this help message.
+EOF
+}
 
-# 3. Default Profile Configuration
-PROFILE="${1:-profiles/c172.json}"
-DEBUG_FLAG=""
+# 1. Locate project root directory reliably regardless of current working directory
+projectDir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "${projectDir}" || exit 1
 
-# Check if debug mode was requested
-if [[ "$*" == *"--debug"* ]]; then
-    DEBUG_FLAG="--debug"
+# 2. Activate local Python virtual environment if available, otherwise use system python3
+pyBin="python3"
+for venvCandidate in "${projectDir}/python" "${projectDir}/.venv" "${projectDir}/venv"; do
+    if [ -f "${venvCandidate}/bin/activate" ]; then
+        # shellcheck disable=SC1091
+        source "${venvCandidate}/bin/activate"
+        pyBin="python"
+        break
+    fi
+done
+
+# 3. Parse CLI arguments cleanly
+guiMode=false
+syncMode=false
+debugFlag=""
+recoverFlag=""
+apiUrl=""
+profilePath=""
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -h|--help)
+            show_usage
+            exit 0
+            ;;
+        --gui)
+            guiMode=true
+            ;;
+        --debug)
+            debugFlag="--debug"
+            ;;
+        --recover)
+            recoverFlag="--recover"
+            ;;
+        --sync-datarefs)
+            syncMode=true
+            ;;
+        --api-url)
+            if [ $# -lt 2 ]; then
+                echo "[xpsd] Error: --api-url requires a value." >&2
+                exit 1
+            fi
+            shift
+            apiUrl="$1"
+            ;;
+        --config)
+            if [ $# -lt 2 ]; then
+                echo "[xpsd] Error: --config requires a file path." >&2
+                exit 1
+            fi
+            shift
+            profilePath="$1"
+            ;;
+        -*)
+            echo "[xpsd] Unknown option: $1" >&2
+            show_usage >&2
+            exit 1
+            ;;
+        *)
+            if [ -z "${profilePath}" ]; then
+                profilePath="$1"
+            fi
+            ;;
+    esac
+    shift
+done
+
+# 4. Handle --sync-datarefs mode without disturbing running processes
+if [ "${syncMode}" = true ]; then
+    syncArgs=("--sync-datarefs")
+    if [ -n "${apiUrl}" ]; then
+        syncArgs+=("--api-url" "${apiUrl}")
+    fi
+    echo "[xpsd] Syncing X-Plane 12 datarefs & commands..."
+    exec "${pyBin}" xpsd.py "${syncArgs[@]}"
 fi
 
-cd "${PROJECT_DIR}" || exit 1
+# 5. Launch dark Tkinter configurator when --gui is passed
+if [ "${guiMode}" = true ]; then
+    echo "[xpsd] Starting XPSD Studio GUI..."
+    if [ -n "${profilePath}" ]; then
+        exec "${pyBin}" xpsd_gui.py --config "${profilePath}"
+    else
+        exec "${pyBin}" xpsd_gui.py
+    fi
+fi
 
-# 4. Clean up old background processes
-echo "[xpsd] Cleaning up old processes..."
-pkill -f "xpsd.py" 2>/dev/null
+# 6. Default profile configuration for CLI bridge
+if [ -z "${profilePath}" ]; then
+    profilePath="profiles/c172.json"
+fi
 
-# 5. Activate Virtual Environment
-if [ -d "${VENV_PATH}" ]; then
-    source "${VENV_PATH}/bin/activate"
-else
-    echo "[xpsd] ERROR: Virtual environment not found at ${VENV_PATH}!"
+if [ ! -f "${profilePath}" ]; then
+    echo "[xpsd] Error: Profile file not found: ${profilePath}" >&2
     exit 1
 fi
 
-# 6. Launch the Stream Deck Controller Bridge
-echo "[xpsd] Starting XPSD with profile: ${PROFILE}..."
-python xpsd.py --config "${PROFILE}" ${DEBUG_FLAG}
+# 7. Clean up any previously running xpsd.py bridge processes
+echo "[xpsd] Cleaning up old bridge processes..."
+pkill -f "python.*xpsd\.py" 2>/dev/null || true
+
+# 8. Launch the Stream Deck Controller Bridge
+bridgeArgs=("--config" "${profilePath}")
+if [ -n "${debugFlag}" ]; then
+    bridgeArgs+=("${debugFlag}")
+fi
+if [ -n "${recoverFlag}" ]; then
+    bridgeArgs+=("${recoverFlag}")
+fi
+
+echo "[xpsd] Starting XPSD with profile: ${profilePath}..."
+exec "${pyBin}" xpsd.py "${bridgeArgs[@]}"
