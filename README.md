@@ -1,8 +1,8 @@
 # XPSD — Stream Deck Controller & Studio for Linux
 
-`xpsd` connects an **Elgato Stream Deck (5 × 3)** to **X-Plane 12**, other Linux games, and desktop tools. It translates physical key presses into virtual joystick buttons or keyboard hotkeys (`uinput`), shell commands, or multi-page screen switches while optionally receiving live UDP telemetry (`RREF`) from X-Plane to update labels, LED indicator bars, and **static or animated images** (`GIF` / `WebP` / `APNG` / `PNG`).
+`xpsd` connects an **Elgato Stream Deck (5 × 3)** to **X-Plane 12**, other Linux games, and desktop tools. It translates physical key presses into direct X-Plane UDP commands (`CMND`) or writable datarefs (`DREF`), virtual joystick buttons or keyboard hotkeys (`uinput`), shell commands, or multi-page screen switches — with optional **repeat-while-held** — while receiving live UDP telemetry (`RREF`) from X-Plane to update scaled readouts, styled labels, multi-state LED indicator bars, and **static or animated images** (`GIF` / `WebP` / `APNG` / `PNG`).
 
-The project includes **XPSD Studio** (`xpsd_gui.py`), a dark-themed Tkinter configuration builder with an interactive 5 × 3 Stream Deck emulator, screen/page manager, feedback state simulator, X-Plane 12 Web API dataref browser, animated image uploader/builder, and flat-file backup & corruption-recovery manager.
+The project includes **XPSD Studio** (`xpsd_gui.py`), a dark-themed Tkinter configuration builder with an interactive 5 × 3 Stream Deck emulator, one-click **Send to Deck** live hot-reload, screen/page manager, feedback state simulator, X-Plane 12 Web API dataref & command browser, animated image uploader/builder, and flat-file backup & corruption-recovery manager.
 
 ---
 
@@ -10,28 +10,32 @@ The project includes **XPSD Studio** (`xpsd_gui.py`), a dark-themed Tkinter conf
 
 | File | Role |
 | :--- | :--- |
-| **`xpsd.py`** | CLI hardware bridge connecting the physical Stream Deck to Linux `uinput` virtual inputs, X-Plane 12 UDP `RREF` telemetry, direct UDP `CMND` / `DREF` writes, and animated key rendering. Also supports `--sync-datarefs` and `--recover`. |
-| **`xpsd_gui.py`** | **XPSD Studio** — Dark Tkinter configurator with a 5 × 3 emulator, drag-and-drop key swapping, live feedback simulator, X-Plane API dataref/command browser, animated GIF builder/uploader, and backup manager. |
-| **`xpsd_core.py`** | Shared library providing v1/v2 profile schema normalization, corruption detection and recovery, atomic JSON writes (`tempfile` + `fsync` + `os.replace`), timestamped backup rotation, button visual resolution, animated image utilities, and X-Plane Web API / `DataRefs.txt` catalog management. |
+| **`xpsd.py`** | CLI hardware bridge connecting the physical Stream Deck to X-Plane 12 UDP (`RREF` telemetry, `CMND` commands, `DREF` dataref writes), Linux `uinput` virtual inputs, repeat-while-held execution, TrueType font & animated key rendering, and `SIGHUP` live hot-reload. Also supports `--sync-datarefs` and `--recover`. |
+| **`xpsd_gui.py`** | **XPSD Studio** — Dark Tkinter configurator with a 5 × 3 emulator, right-pinned **Send to Deck** live reload, per-key font & multi-state LED editors, dataref scaling, drag-and-drop key swapping, live feedback simulator, X-Plane API dataref/command browser, animated GIF builder/uploader, and backup manager. |
+| **`xpsd_core.py`** | Shared library providing v1/v2 profile schema normalization, corruption detection and recovery, atomic JSON writes (`tempfile` + `fsync` + `os.replace`), timestamped backup rotation, bridge reload IPC helpers, button visual/LED/scale resolution, animated image utilities, and X-Plane Web API / `DataRefs.txt` catalog management. |
 | **`xpsd.sh`** | Linux launcher script that auto-detects local virtualenvs (`python/`, `.venv/`, `venv/`) and starts the Studio GUI by default, the CLI bridge (`--cli`), or dataref sync (`--sync-datarefs`). |
-| **`tests/test_xpsd_core.py`** | `unittest` suite covering schema normalization, backup/restore lifecycle, corrupted-config recovery, animated GIF handling, X-Plane API v2/v1 sync, and UDP `RREF` packet formatting. |
+| **`tests/test_xpsd_core.py`** | `unittest` suite covering schema normalization, backup/restore lifecycle, corrupted-config recovery, UDP `RREF`/`CMND`/`DREF` packets, repeat-while-held, live reload IPC, multi-state LEDs, dataref scaling, font styling, animated GIF handling, and X-Plane API v2/v1 sync. |
 
 ---
 
 ## Features
 
 * **XPSD Studio (Dark Tkinter GUI)**:
-  * Interactive **5 × 3 Stream Deck emulator** displaying keys `0–14`, active screen/page, LED bars, live animation previews, and binding badges (`BTN_*`, hotkeys, `CMD`, `-> PAGE`, `READ`).
-  * **Drag-and-drop** key swapping, right-click Copy/Paste/Clear, keyboard shortcuts (`Ctrl+S/N/O/C/V`, `Delete`), and double-click page navigation.
-  * **Feedback State Simulator** to preview X-Plane dataref states (`0.0`, `1.0`, `2.0`, custom floats) and cycle key presses before launching the sim.
-  * **X-Plane Datarefs & Commands Browser**: pull all loaded datarefs and commands from the **X-Plane 12 Local Web API** (`http://<ip>:8086/api/v2/...` with `/api/v1/` fallback and pagination) or import `Resources/plugins/DataRefs.txt` (plus sibling `Commands.txt`) offline. Cached in `datarefs_cache.json` with instant multi-token search and namespace/type/writable filters.
+  * Interactive **5 × 3 Stream Deck emulator** displaying keys `0–14`, active screen/page, styled text, scaled LED indicator bars, live animation previews, and binding badges (`BTN_*`, hotkeys, `XP CMD`, `DREF=*`/`TGL`/`HLD`, `CMD`, `-> PAGE`, `READ`, plus `↻` for repeat-while-held).
+  * **Key Typography & Styling**: per-key **Font Size** (`6–48 px`, default `10`), **Bold**, **Italic**, and **Underline** controls rendered with system TrueType fonts (`DejaVuSans` / `LiberationSans` / `FreeSans`) on the hardware Stream Deck and previewed live on the emulator.
+  * **Multi-State LED Indicator Bars**: configurable **Top / Bottom** placement, **Width (px)** (default `60`), **Height (px)** (default `8`), **Edge Offset (px)** (default `4`), comma-separated **On Value(s)** (`1.0, 2.0`), and **Per-State LED Colors** (including `fallback`) for multi-stage annunciators like Autopilot (`Off` / `FD` / `ENG`), flaps, or landing gear.
+  * **Dataref Value Scaling & Offsets**: transform raw telemetry values via `raw × scale + offset` before label formatting and state/LED matching — accepts decimals (`0.001`) or fractions (`/1000`, `1/100`) with quick presets (`÷ 1000` for COM1 8.33 kHz `127000 → 127.000`, `÷ 100` for NAV / 25 kHz `11250 → 112.50`, `× 100` for ratios).
+  * **Drag-and-Drop & Shortcuts**: drag keys to swap, right-click for Copy/Paste/Clear/Nav, keyboard shortcuts (`Ctrl+S/N/O/C/V`, `F5` / `Ctrl+Enter` to send to Stream Deck, `Delete`), and double-click page navigation.
+  * **Feedback State Simulator**: preview X-Plane dataref states (`0.0`, `1.0`, `2.0`, custom floats), scaled readouts, and multi-state LED colors, and cycle key presses before launching the sim.
+  * **X-Plane Datarefs & Commands Browser**: pull all loaded datarefs and commands from the **X-Plane 12 Local Web API** (`http://<ip>:8086/api/v2/...` with `/api/v1/` fallback and pagination) or import `Resources/plugins/DataRefs.txt` (plus sibling `Commands.txt`) offline. Cached in `datarefs_cache.json` with instant multi-token search and namespace/type/writable filters, and directly wired into **X-Plane Command** and **Write X-Plane Dataref** action pickers.
   * **Animated Image Uploader & Builder**: import animated `GIF`, `WebP`, or `APNG` assets into `assets/` with Stream Deck resize presets (`72×72`, `96×96`, `144×144`), or assemble multiple static frames into a new animated `.gif`.
-  * **Built-In Bridge Runner**: start/stop `xpsd.py` directly from the Studio toolbar with automatic exit detection.
+  * **Send to Deck & Live Hot-Reload**: always-visible right-pinned **Send to Deck** button (or `F5` / `Ctrl+Enter`) saves pending edits and pushes the active profile live to `xpsd.py` via `SIGHUP` hot-reload (works with both Studio-launched and externally running bridges, or auto-starts the bridge if not yet running).
 * **Built for X-Plane, Other Games & Desktop Tools**:
   * **Actions**: Virtual Joystick (`BTN_0`–`BTN_255`), Keyboard Hotkeys (`KEY_LEFTCTRL+KEY_M`, etc., with live key capture and `Escape` cancel), **X-Plane Command (`UDP CMND`)**, **Write X-Plane Dataref (`UDP DREF` — Set, Toggle, or Momentary)**, Shell Commands / Scripts, and Page Navigation (`nav`).
+  * **Repeat While Held**: optional per-key **Repeat while held** checkbox with configurable **Delay (ms)** (default `300`) and **Every (ms)** interval (default `100`) so holding keys like Heading `+/-`, Course `+/-`, Altitude, or Pitch Trim repeats smoothly until released.
   * **Modes**: `write_only`, `toggle_led`, `stateful`, `read_only`, and `nav`.
   * **Starter Templates**: X-Plane Aircraft, Generic Game (vJoy/hotkeys), Desktop / Media Tools, and Blank.
-  * **Telemetry Optional**: disable X-Plane UDP per profile for games and desktop tools, or point `xp_ip` at a remote X-Plane host on your LAN.
+  * **Telemetry Optional**: disable X-Plane UDP per profile for games and desktop tools, or point `xp_ip` at a remote X-Plane host on your LAN. Profiles using only X-Plane UDP actions do not require `/dev/uinput`.
 * **Full Legacy Compatibility**: automatically reads and normalizes legacy v1 `layout.json`, `profiles/c172.json`, and `profiles/c208.json` formats.
 
 ---
@@ -40,22 +44,20 @@ The project includes **XPSD Studio** (`xpsd_gui.py`), a dark-themed Tkinter conf
 
 ```text
 xpsd/
-├── xpsd.py                 # CLI Stream Deck runtime bridge (animations, vJoy, hotkeys, UDP RREF)
-├── xpsd_gui.py             # Dark Tkinter configuration studio (5x3 emulator, uploader, backups)
-├── xpsd_core.py            # Shared schema normalization, recovery, backups, animation & API utils
-├── xpsd.sh                 # Linux launcher for CLI bridge, Studio (--gui), or --sync-datarefs
+├── xpsd.py                 # CLI Stream Deck runtime bridge (UDP RREF/CMND/DREF, repeat, hot-reload)
+├── xpsd_gui.py             # Dark Tkinter configuration studio (5x3 emulator, Send to Deck, uploader)
+├── xpsd_core.py            # Shared schema normalization, recovery, backups, IPC, scaling & API utils
+├── xpsd.sh                 # Linux launcher (Studio GUI by default, --cli for bridge, --sync-datarefs)
 ├── LICENSE                 # GNU General Public License v3.0
 ├── layout.json             # Default layout configuration
 ├── settings.json           # Saved studio defaults (auto-created with backups)
-├── datarefs_cache.json     # Cached X-Plane datarefs & commands catalog (auto-created)
-├── profiles/               # Flat-file JSON profiles (X-Plane aircraft, games, desktop tools)
-│   ├── c172.json
-│   ├── c208.json
-│   └── dirttown.json
+├── datarefs_cache.json     # Cached X-Plane datarefs & commands catalog (auto-created, gitignored)
+├── profiles/               # Flat-file JSON profiles (c172.json tracked; custom profiles gitignored)
+│   └── c172.json
 ├── assets/                 # Static & animated key icons (GIF / WebP / APNG / PNG)
-├── backups/                # Automatic timestamped backups & quarantined corrupted files
+├── backups/                # Automatic timestamped backups & quarantined corrupted files (gitignored)
 └── tests/
-    └── test_xpsd_core.py   # Unit & robustness test suite
+    └── test_xpsd_core.py   # Unit & robustness test suite (27 tests)
 ```
 
 ---

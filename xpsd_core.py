@@ -25,6 +25,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import sys
 import tempfile
 import urllib.error
@@ -42,6 +43,8 @@ DEFAULT_ASSETS_DIR = PROJECT_ROOT / "assets"
 DEFAULT_BACKUPS_DIR = PROJECT_ROOT / "backups"
 DEFAULT_SETTINGS_PATH = PROJECT_ROOT / "settings.json"
 DEFAULT_DATAREF_CACHE_PATH = PROJECT_ROOT / "datarefs_cache.json"
+BRIDGE_STATE_PATH = PROJECT_ROOT / ".xpsd_bridge.json"
+BRIDGE_RELOAD_PATH = PROJECT_ROOT / ".xpsd_reload.json"
 
 DECK_COLS = 5
 DECK_ROWS = 3
@@ -183,7 +186,8 @@ COMMON_XPLANE_DATAREFS: List[Tuple[str, str]] = [
     ("Master Caution (0/1)", "sim/cockpit2/annunciators/master_caution"),
     ("Master Warning (0/1)", "sim/cockpit2/annunciators/master_warning"),
     ("Pitot Heat On (0/1)", "sim/cockpit2/ice/ice_pitot_heat_on_pilot"),
-    ("COM1 Active Freq (Hz/10)", "sim/cockpit2/radios/actuators/com1_frequency_hz_833"),
+    ("COM1 Active Freq (10kHz, e.g. 12700)", "sim/cockpit2/radios/actuators/com1_frequency_hz"),
+    ("COM1 Active Freq 8.33kHz (kHz, e.g. 127000)", "sim/cockpit2/radios/actuators/com1_frequency_hz_833"),
     ("HDG Bug (deg)", "sim/cockpit2/autopilot/heading_dial_deg_mag_pilot"),
     ("ALT Dial (ft)", "sim/cockpit2/autopilot/altitude_dial_ft"),
     ("VS Dial (fpm)", "sim/cockpit2/autopilot/vvi_dial_fpm"),
@@ -217,6 +221,15 @@ COMMON_XPLANE_COMMANDS: List[Tuple[str, str]] = [
     ("COM1 Flip Standby", "sim/radios/com1_standy_flip"),
     ("NAV1 Flip Standby", "sim/radios/nav1_standy_flip"),
     ("Sim Pause Toggle", "sim/operation/pause_toggle"),
+]
+
+# Common feedback dataref value scaling presets for the GUI
+DATAREF_SCALE_PRESETS: List[Tuple[str, float]] = [
+    ("× 1 (Raw)", 1.0),
+    ("÷ 10 (× 0.1)", 0.1),
+    ("÷ 100 (× 0.01 — NAV / 25kHz 11250 → 112.50)", 0.01),
+    ("÷ 1000 (× 0.001 — COM1 8.33kHz 127000 → 127.000)", 0.001),
+    ("× 100 (Ratio 0.5 → 50%)", 100.0),
 ]
 
 # Mapping from Tkinter keysyms to Linux uinput KEY_* names
@@ -343,6 +356,49 @@ def _safe_float(val: Any, fallback: float) -> float:
         return parsed
     except (TypeError, ValueError):
         return fallback
+
+
+def parse_scale_expression(expr: Any, fallback: float = 1.0) -> float:
+    """Parse a numeric scale multiplier or division shorthand (`0.01`, `'/100'`, `'1/100'`).
+
+    Args:
+        expr: Numeric value or string expression (`'/100'`, `'1/100'`, `'0.01'`, etc.).
+        fallback: Default scale returned when `expr` is invalid or divides by zero.
+
+    Returns:
+        Finite floating-point multiplier.
+    """
+    if isinstance(expr, bool) or expr is None:
+        return fallback
+    if isinstance(expr, (int, float)):
+        return _safe_float(expr, fallback)
+    if not isinstance(expr, str):
+        return fallback
+    cleaned = expr.strip()
+    if not cleaned:
+        return fallback
+    if "/" in cleaned:
+        parts = cleaned.split("/", 1)
+        numStr = parts[0].strip()
+        denStr = parts[1].strip()
+        numVal = 1.0 if not numStr else _safe_float(numStr, float("nan"))
+        denVal = _safe_float(denStr, float("nan"))
+        if numVal != numVal or denVal != denVal or abs(denVal) < 1e-12:
+            return fallback
+        return _safe_float(numVal / denVal, fallback)
+    return _safe_float(cleaned, fallback)
+
+
+def apply_dataref_transform(rawVal: Any, scale: float = 1.0, offset: float = 0.0) -> Any:
+    """Apply `rawVal * scale + offset` to a numeric telemetry value, preserving `None`."""
+    if rawVal is None:
+        return None
+    if scale == 1.0 and offset == 0.0:
+        return rawVal
+    try:
+        return float(rawVal) * float(scale) + float(offset)
+    except (TypeError, ValueError):
+        return rawVal
 
 
 def _safe_str(val: Any, fallback: str = "") -> str:
@@ -520,15 +576,18 @@ def default_led_config(enabled: bool = False) -> Dict[str, Any]:
         enabled: Whether the LED bar should be enabled by default.
 
     Returns:
-        Normalized LED settings dictionary.
+        Normalized LED settings dictionary with optional `state_colors` map.
     """
     return {
         "enabled": bool(enabled),
         "position": "bottom",
         "height": 8,
+        "width": 60,
+        "offset": 4,
         "on_value": "1.0",
         "color_on": [46, 204, 113],
         "color_off": [60, 60, 68],
+        "state_colors": {},
     }
 
 
@@ -550,9 +609,15 @@ def default_button(mode: str = "write_only", label: str = "") -> Dict[str, Any]:
         "label_format": "{val:.2f}",
         "bg": [42, 46, 56],
         "fg": [240, 244, 250],
+        "font_size": 10,
+        "font_bold": True,
+        "font_italic": False,
+        "font_underline": False,
         "image": None,
         "animation_fps": 10,
         "dataref": "",
+        "dataref_scale": 1.0,
+        "dataref_offset": 0.0,
         "vjoy": "",
         "target": "",
         "action": {
@@ -566,6 +631,9 @@ def default_button(mode: str = "write_only", label: str = "") -> Dict[str, Any]:
             "dref_mode": "set",
             "dref_value": 1.0,
             "dref_off_value": 0.0,
+            "repeat": False,
+            "repeat_delay_ms": 300,
+            "repeat_interval_ms": 100,
         },
         "led": default_led_config(enabled=(safeMode == "toggle_led")),
         "states": {},
@@ -714,6 +782,9 @@ def normalize_button(raw: Any) -> Dict[str, Any]:
         drefMode = "set"
     drefValue = _safe_float(rawAction.get("dref_value", 1.0), 1.0)
     drefOffValue = _safe_float(rawAction.get("dref_off_value", 0.0), 0.0)
+    repeatEnabled = _safe_bool(rawAction.get("repeat"), False)
+    repeatDelayMs = max(0, min(5000, _safe_int(rawAction.get("repeat_delay_ms", 300), 300)))
+    repeatIntervalMs = max(20, min(5000, _safe_int(rawAction.get("repeat_interval_ms", 100), 100)))
 
     actionType = _safe_str(rawAction.get("type")).strip().lower()
     if actionType not in ACTION_TYPES:
@@ -741,14 +812,30 @@ def normalize_button(raw: Any) -> Dict[str, Any]:
     # Normalize LED config
     rawLed = btn.get("led") if isinstance(btn.get("led"), dict) else {}
     ledHeight = max(2, min(24, _safe_int(rawLed.get("height", 8), 8)))
+    ledWidth = max(4, min(144, _safe_int(rawLed.get("width", 60), 60)))
+    ledOffset = max(0, min(64, _safe_int(rawLed.get("offset", 4), 4)))
     ledPos = _safe_str(rawLed.get("position"), "bottom").strip().lower()
     if ledPos not in ("top", "bottom"):
         ledPos = "bottom"
     rawLedEnabled = rawLed.get("enabled")
     ledEnabled = (mode == "toggle_led") if rawLedEnabled is None else _safe_bool(rawLedEnabled, mode == "toggle_led")
     onValueStr = _safe_str(rawLed.get("on_value"), "1.0").strip() or "1.0"
+    ledColorOn = clamp_rgb(rawLed.get("color_on", [46, 204, 113]), (46, 204, 113))
+    ledColorOff = clamp_rgb(rawLed.get("color_off", [60, 60, 68]), (60, 60, 68))
+
+    ledStateColors: Dict[str, List[int]] = {}
+    rawStateColors = rawLed.get("state_colors")
+    if isinstance(rawStateColors, dict):
+        for sKey, sCol in rawStateColors.items():
+            cleanKey = _safe_str(sKey).strip()
+            if cleanKey:
+                ledStateColors[cleanKey] = clamp_rgb(sCol, tuple(ledColorOn))
 
     fps = max(1, min(60, _safe_int(btn.get("animation_fps", 10), 10)))
+    fontSize = max(6, min(48, _safe_int(btn.get("font_size", 10), 10)))
+    fontBold = _safe_bool(btn.get("font_bold"), True)
+    fontItalic = _safe_bool(btn.get("font_italic"), False)
+    fontUnderline = _safe_bool(btn.get("font_underline"), False)
     rawLabelFmt = btn.get("label_format")
     labelFormat = _safe_str(rawLabelFmt, "{val:.2f}") if isinstance(rawLabelFmt, str) and rawLabelFmt else "{val:.2f}"
 
@@ -758,9 +845,15 @@ def normalize_button(raw: Any) -> Dict[str, Any]:
         "label_format": labelFormat,
         "bg": baseBg,
         "fg": baseFg,
+        "font_size": fontSize,
+        "font_bold": fontBold,
+        "font_italic": fontItalic,
+        "font_underline": fontUnderline,
         "image": imagePath,
         "animation_fps": fps,
         "dataref": _safe_str(btn.get("dataref")).strip(),
+        "dataref_scale": parse_scale_expression(btn.get("dataref_scale", 1.0), 1.0),
+        "dataref_offset": _safe_float(btn.get("dataref_offset", 0.0), 0.0),
         "vjoy": vjoyName if actionType == "vjoy" else "",
         "target": targetPage if actionType == "nav" else "",
         "action": {
@@ -774,14 +867,20 @@ def normalize_button(raw: Any) -> Dict[str, Any]:
             "dref_mode": drefMode,
             "dref_value": drefValue,
             "dref_off_value": drefOffValue,
+            "repeat": repeatEnabled,
+            "repeat_delay_ms": repeatDelayMs,
+            "repeat_interval_ms": repeatIntervalMs,
         },
         "led": {
             "enabled": ledEnabled,
             "position": ledPos,
             "height": ledHeight,
+            "width": ledWidth,
+            "offset": ledOffset,
             "on_value": onValueStr,
-            "color_on": clamp_rgb(rawLed.get("color_on", [46, 204, 113]), (46, 204, 113)),
-            "color_off": clamp_rgb(rawLed.get("color_off", [60, 60, 68]), (60, 60, 68)),
+            "color_on": ledColorOn,
+            "color_off": ledColorOff,
+            "state_colors": ledStateColors,
         },
         "states": states,
         "notes": _safe_str(btn.get("notes")),
@@ -789,8 +888,10 @@ def normalize_button(raw: Any) -> Dict[str, Any]:
 
     # Preserve unrecognized top-level metadata keys for forward compatibility
     knownKeys = {
-        "mode", "type", "label", "label_format", "bg", "fg", "image",
-        "animation_fps", "dataref", "vjoy", "hotkey", "command", "target",
+        "mode", "type", "label", "label_format", "bg", "fg",
+        "font_size", "font_bold", "font_italic", "font_underline",
+        "image", "animation_fps", "dataref", "dataref_scale", "dataref_offset",
+        "vjoy", "hotkey", "command", "target",
         "xp_command", "xp_dataref", "action", "led", "states", "notes",
     }
     for key, val in btn.items():
@@ -992,6 +1093,54 @@ def match_state_key(button: Dict[str, Any], rawVal: Any) -> Optional[str]:
     return None
 
 
+def parse_led_match_values(onValueStr: str) -> List[str]:
+    """Split a comma-separated LED `on_value` string (e.g. `'1.0, 2.0'`) into non-empty tokens."""
+    if not isinstance(onValueStr, str):
+        return ["1.0"]
+    tokens = [tok.strip() for tok in onValueStr.split(",") if tok.strip()]
+    return tokens or ["1.0"]
+
+
+def resolve_led_state(ledCfg: Dict[str, Any], rawVal: Any) -> Tuple[bool, Tuple[int, int, int]]:
+    """Resolve the active flag and RGB color for an LED indicator bar given a telemetry value.
+
+    Evaluation order:
+    1. Exact/numeric/alias match in `ledCfg['state_colors']` (ignoring `'fallback'`).
+       Each state key may also contain comma-separated values (e.g. `'1.0, 2.0'`).
+    2. Any comma-separated match in `ledCfg['on_value']` -> `(True, color_on)`.
+    3. `'fallback'` entry in `ledCfg['state_colors']` if present.
+    4. Default `ledCfg['color_off']`.
+
+    Args:
+        ledCfg: Normalized LED configuration dictionary.
+        rawVal: Live or simulated telemetry value (or `None`).
+
+    Returns:
+        Tuple `(ledActive, rgbColor)`.
+    """
+    colorOn = tuple(clamp_rgb(ledCfg.get("color_on", [46, 204, 113]), (46, 204, 113)))
+    colorOff = tuple(clamp_rgb(ledCfg.get("color_off", [60, 60, 68]), (60, 60, 68)))
+    stateColors = ledCfg.get("state_colors") if isinstance(ledCfg.get("state_colors"), dict) else {}
+
+    if rawVal is not None:
+        for stateKey, stateRgb in stateColors.items():
+            if stateKey == "fallback":
+                continue
+            for token in parse_led_match_values(stateKey):
+                if _values_match(token, rawVal):
+                    matchedRgb = tuple(clamp_rgb(stateRgb, colorOn))
+                    return (matchedRgb != colorOff), matchedRgb
+
+        for token in parse_led_match_values(_safe_str(ledCfg.get("on_value"), "1.0")):
+            if _values_match(token, rawVal):
+                return True, colorOn
+
+    if "fallback" in stateColors:
+        fallbackRgb = tuple(clamp_rgb(stateColors["fallback"], colorOff))
+        return False, fallbackRgb
+    return False, colorOff
+
+
 def resolve_button_visual(button: Dict[str, Any], rawVal: Any = None) -> Dict[str, Any]:
     """Compute the final rendered visual properties for a button given its telemetry value.
 
@@ -1008,6 +1157,7 @@ def resolve_button_visual(button: Dict[str, Any], rawVal: Any = None) -> Dict[st
         - `animation_fps` (`int`): Fallback animation FPS.
         - `led_enabled` (`bool`): Whether an LED bar should be rendered.
         - `led_active` (`bool`): Whether the LED bar is currently lit.
+        - `led_color` (`tuple[int, int, int]`): Resolved LED bar RGB color.
         - `led_config` (`dict`): LED geometry and color configuration.
         - `matched_state` (`str | None`): State key matched, if any.
     """
@@ -1019,25 +1169,29 @@ def resolve_button_visual(button: Dict[str, Any], rawVal: Any = None) -> Dict[st
     image = btn["image"]
     animFps = btn["animation_fps"]
     led = btn["led"]
+    scale = btn.get("dataref_scale", 1.0)
+    offset = btn.get("dataref_offset", 0.0)
+    scaledVal = apply_dataref_transform(rawVal, scale=scale, offset=offset)
     ledEnabled = bool(led.get("enabled", False)) or mode == "toggle_led"
-    ledActive = False
+    ledActive, ledColor = resolve_led_state(led, scaledVal) if ledEnabled else (False, tuple(led["color_off"]))
     matchedState: Optional[str] = None
 
     states = btn.get("states") or {}
 
     if mode == "read_only":
-        val = 0.0 if rawVal is None else rawVal
+        rawNum = 0.0 if rawVal is None else rawVal
+        val = apply_dataref_transform(rawNum, scale=scale, offset=offset)
         fmt = btn.get("label_format") or "{val:.2f}"
         try:
-            label = fmt.format(val=val)
+            label = fmt.format(val=val, raw=rawNum)
         except Exception:
             try:
-                label = fmt.format(val=float(val))
+                label = fmt.format(val=float(val), raw=rawNum)
             except Exception:
                 label = f"{val}"
         # Allow optional state-driven color/image override on read-only buttons
         if states:
-            matchedState = match_state_key(btn, rawVal)
+            matchedState = match_state_key(btn, scaledVal)
             if matchedState and matchedState != "fallback":
                 st = states[matchedState]
                 bg = tuple(st["bg"])
@@ -1047,10 +1201,8 @@ def resolve_button_visual(button: Dict[str, Any], rawVal: Any = None) -> Dict[st
                     animFps = st.get("animation_fps", animFps)
 
     elif mode == "toggle_led":
-        targetOn = led.get("on_value", "1.0")
-        ledActive = _values_match(targetOn, rawVal) if rawVal is not None else False
         if states:
-            matchedState = match_state_key(btn, rawVal)
+            matchedState = match_state_key(btn, scaledVal)
             if matchedState:
                 st = states[matchedState]
                 if st.get("label"):
@@ -1062,7 +1214,7 @@ def resolve_button_visual(button: Dict[str, Any], rawVal: Any = None) -> Dict[st
                     animFps = st.get("animation_fps", animFps)
 
     elif mode == "stateful" or states:
-        matchedState = match_state_key(btn, rawVal)
+        matchedState = match_state_key(btn, scaledVal)
         if matchedState:
             st = states[matchedState]
             label = st.get("label", label)
@@ -1071,18 +1223,20 @@ def resolve_button_visual(button: Dict[str, Any], rawVal: Any = None) -> Dict[st
             if st.get("image") is not None:
                 image = st.get("image")
             animFps = st.get("animation_fps", animFps)
-        if ledEnabled:
-            targetOn = led.get("on_value", "1.0")
-            ledActive = _values_match(targetOn, rawVal) if rawVal is not None else False
 
     return {
         "label": label,
         "bg": bg,
         "fg": fg,
+        "font_size": btn["font_size"],
+        "font_bold": btn["font_bold"],
+        "font_italic": btn["font_italic"],
+        "font_underline": btn["font_underline"],
         "image": image,
         "animation_fps": animFps,
         "led_enabled": ledEnabled,
         "led_active": ledActive,
+        "led_color": ledColor,
         "led_config": led,
         "matched_state": matchedState,
     }
@@ -1100,14 +1254,16 @@ def format_binding_badge(button: Dict[str, Any]) -> str:
     btn = normalize_button(button)
     action = btn["action"]
     actionType = action["type"]
+    repeatSuffix = " ↻" if action.get("repeat") and actionType not in ("nav", "none") else ""
     if actionType == "nav":
         target = action.get("target") or "?"
         return f"-> {target}"
     if actionType == "vjoy":
-        return action.get("vjoy") or ""
+        base = action.get("vjoy") or ""
+        return f"{base}{repeatSuffix}" if base else ""
     if actionType == "hotkey":
         hotkeyStr = action.get("hotkey") or ""
-        return (
+        base = (
             hotkeyStr.replace("KEY_LEFTCTRL", "Ctrl")
             .replace("KEY_RIGHTCTRL", "RCtrl")
             .replace("KEY_LEFTSHIFT", "Shift")
@@ -1117,18 +1273,19 @@ def format_binding_badge(button: Dict[str, Any]) -> str:
             .replace("KEY_LEFTMETA", "Meta")
             .replace("KEY_", "")
         )
+        return f"{base}{repeatSuffix}" if base else ""
     if actionType == "xp_command":
-        return "XP CMD"
+        return f"XP CMD{repeatSuffix}"
     if actionType == "xp_dataref":
         drefMode = action.get("dref_mode", "set")
         if drefMode == "toggle":
-            return "DREF TGL"
+            return f"DREF TGL{repeatSuffix}"
         if drefMode == "momentary":
             return "DREF HLD"
         val = action.get("dref_value", 1.0)
-        return f"DREF={val:g}"
+        return f"DREF={val:g}{repeatSuffix}"
     if actionType == "command":
-        return "CMD"
+        return f"CMD{repeatSuffix}"
     if btn["mode"] == "read_only":
         return "READ"
     return ""
@@ -2592,3 +2749,192 @@ def filter_datarefs(
                 continue
         out.append(entry)
     return out
+
+
+# --- Live Bridge State & Hot-Reload IPC Helpers ---
+def is_xpsd_bridge_pid_alive(pid: int) -> bool:
+    """Return True if `pid` refers to a currently running `xpsd.py` bridge process.
+
+    Verifies both process existence (`os.kill(pid, 0)`) and, when `/proc/<pid>/cmdline`
+    is available on Linux, that the command line invokes `xpsd.py` so recycled PIDs are
+    never signaled by mistake.
+
+    Args:
+        pid: Process ID to inspect.
+
+    Returns:
+        True when `pid` is an active `xpsd.py` process.
+    """
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    cmdlinePath = Path(f"/proc/{pid}/cmdline")
+    if cmdlinePath.exists():
+        try:
+            rawCmd = cmdlinePath.read_bytes().decode("utf-8", errors="ignore")
+            if "xpsd.py" not in rawCmd:
+                return False
+        except OSError:
+            return False
+    return True
+
+
+def write_bridge_state(
+    pid: int,
+    configPath: Path | str,
+    statePath: Path | str = BRIDGE_STATE_PATH,
+) -> Path:
+    """Atomically record the running bridge PID and active profile path for Studio discovery.
+
+    Args:
+        pid: Running `xpsd.py` process ID.
+        configPath: Path to the active profile JSON file.
+        statePath: Destination IPC state file (default `.xpsd_bridge.json`).
+
+    Returns:
+        Path to the written bridge state file.
+    """
+    resolvedCfg = str(Path(configPath).expanduser().resolve())
+    payload = {
+        "pid": int(pid),
+        "config": resolvedCfg,
+        "updated_at": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    return atomic_write_json(statePath, payload)
+
+
+def clear_bridge_state(
+    expectedPid: Optional[int] = None,
+    statePath: Path | str = BRIDGE_STATE_PATH,
+) -> None:
+    """Remove the bridge state file if it belongs to `expectedPid` (or unconditionally if None).
+
+    Args:
+        expectedPid: Optional PID guard so exiting bridge instances never clobber a newer one.
+        statePath: Bridge state file path.
+    """
+    target = Path(statePath)
+    if not target.exists():
+        return
+    if expectedPid is not None:
+        try:
+            raw = _read_json_object(target)
+            if _safe_int(raw.get("pid"), -1) != expectedPid:
+                return
+        except (ConfigCorruptedError, FileNotFoundError, OSError):
+            pass
+    try:
+        target.unlink()
+    except OSError:
+        pass
+
+
+def find_running_bridge(statePath: Path | str = BRIDGE_STATE_PATH) -> Optional[Dict[str, Any]]:
+    """Return metadata for a live `xpsd.py` bridge recorded in `statePath`, or `None`.
+
+    Cleans up stale or corrupted state files automatically.
+
+    Args:
+        statePath: Path to `.xpsd_bridge.json`.
+
+    Returns:
+        Dict with `pid` (`int`) and `config` (`str`), or `None` if no live bridge is found.
+    """
+    target = Path(statePath)
+    if not target.exists():
+        return None
+    try:
+        raw = _read_json_object(target)
+    except (ConfigCorruptedError, FileNotFoundError, OSError):
+        clear_bridge_state(statePath=target)
+        return None
+
+    pid = _safe_int(raw.get("pid"), -1)
+    if not is_xpsd_bridge_pid_alive(pid):
+        clear_bridge_state(statePath=target)
+        return None
+    return {
+        "pid": pid,
+        "config": _safe_str(raw.get("config")).strip(),
+    }
+
+
+def write_reload_request(
+    configPath: Path | str,
+    reloadPath: Path | str = BRIDGE_RELOAD_PATH,
+) -> Path:
+    """Atomically write the target profile path into `.xpsd_reload.json` for a live bridge.
+
+    Args:
+        configPath: Profile JSON path the live bridge should load.
+        reloadPath: Destination reload request file path.
+
+    Returns:
+        Path to the written reload request file.
+    """
+    resolvedCfg = str(Path(configPath).expanduser().resolve())
+    return atomic_write_json(reloadPath, {"config": resolvedCfg})
+
+
+def consume_reload_request(reloadPath: Path | str = BRIDGE_RELOAD_PATH) -> Optional[str]:
+    """Read and remove a pending reload request file, returning its target config path or `None`.
+
+    Args:
+        reloadPath: Path to `.xpsd_reload.json`.
+
+    Returns:
+        Requested config path string, or `None` if no valid request exists.
+    """
+    target = Path(reloadPath)
+    if not target.exists():
+        return None
+    cfgPath: Optional[str] = None
+    try:
+        raw = _read_json_object(target)
+        parsed = _safe_str(raw.get("config")).strip()
+        cfgPath = parsed or None
+    except (ConfigCorruptedError, FileNotFoundError, OSError):
+        cfgPath = None
+    try:
+        target.unlink()
+    except OSError:
+        pass
+    return cfgPath
+
+
+def signal_bridge_reload(
+    configPath: Path | str,
+    pid: Optional[int] = None,
+    statePath: Path | str = BRIDGE_STATE_PATH,
+    reloadPath: Path | str = BRIDGE_RELOAD_PATH,
+) -> bool:
+    """Instruct a running `xpsd.py` bridge to hot-reload `configPath` via `.xpsd_reload.json` + `SIGHUP`.
+
+    Args:
+        configPath: Profile JSON file to load on the hardware Stream Deck.
+        pid: Optional explicit bridge PID (auto-discovered from `statePath` when omitted).
+        statePath: Bridge PID state file path.
+        reloadPath: Reload request handoff file path.
+
+    Returns:
+        True if a live bridge process was signaled, False if no running bridge was available.
+    """
+    targetPid = pid
+    if targetPid is None:
+        running = find_running_bridge(statePath=statePath)
+        if not running:
+            return False
+        targetPid = running["pid"]
+    elif not is_xpsd_bridge_pid_alive(targetPid):
+        return False
+
+    write_reload_request(configPath, reloadPath=reloadPath)
+    try:
+        os.kill(targetPid, signal.SIGHUP)
+        return True
+    except OSError:
+        clear_bridge_state(expectedPid=targetPid, statePath=statePath)
+        return False

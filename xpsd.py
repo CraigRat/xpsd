@@ -21,28 +21,36 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import atexit
 import os
 import shlex
+import signal
 import socket
 import struct
 import subprocess
 import sys
 import threading
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageDraw, ImageFont
 
 from xpsd_core import (
+    BRIDGE_RELOAD_PATH,
+    BRIDGE_STATE_PATH,
     DEFAULT_BACKUPS_DIR,
     DEFAULT_DATAREF_CACHE_PATH,
     ConfigCorruptedError,
+    clear_bridge_state,
+    consume_reload_request,
     load_image_frames,
     load_profile_with_recovery,
     parse_hotkey,
     resolve_button_visual,
     resolve_project_path,
     sync_xplane_api_catalog,
+    write_bridge_state,
 )
 
 # --- Constants ---
@@ -67,16 +75,25 @@ deckDevice = None
 deckLock = threading.Lock()
 stateLock = threading.Lock()
 vjoyDevice = None
+_vjoyEventSig: Optional[frozenset] = None
 debugMode = False
 stopEvent = threading.Event()
+reloadEvent = threading.Event()
+telemetryStopEvent = threading.Event()
+_netThread: Optional[threading.Thread] = None
 _xpSenderSock: Optional[socket.socket] = None
 _xpSenderLock = threading.Lock()
 
 # Cached decoded animation/image frames: cacheKey -> (nativeFrames, durationsSec)
 _imageCache: Dict[Tuple[Any, ...], Tuple[List[Any], List[float]]] = {}
+# Cached TrueType PIL fonts: (fontSize, bold, italic) -> ImageFont
+_fontCache: Dict[Tuple[int, bool, bool], Any] = {}
 # Active per-key animation runtime state: keyIndex -> {"cacheKey": ..., "frameIdx": 0, "nextAt": float}
 _keyAnimState: Dict[int, Dict[str, Any]] = {}
 _animLock = threading.Lock()
+# Active per-key repeat-while-held cancel events: keyIndex -> threading.Event
+_activeRepeats: Dict[int, threading.Event] = {}
+_repeatLock = threading.Lock()
 
 
 # --- X-Plane UDP Network Driver ---
@@ -309,8 +326,15 @@ def _build_virtual_input_device(profile: Dict[str, Any]):
             return None
         events.add(uinput.BTN_0)
 
+    global _vjoyEventSig
+    eventSig = frozenset(events)
+    if vjoyDevice is not None and _vjoyEventSig == eventSig:
+        return vjoyDevice
+
     try:
-        return uinput.Device(list(events), name="StreamDeck-Virtual-Controller")
+        newDevice = uinput.Device(list(events), name="StreamDeck-Virtual-Controller")
+        _vjoyEventSig = eventSig
+        return newDevice
     except OSError as exc:
         if not needsUinput:
             if debugMode:
@@ -322,50 +346,69 @@ def _build_virtual_input_device(profile: Dict[str, Any]):
         ) from exc
 
 
-def load_external_configuration(configFile: str, recoverFromBackup: bool = False) -> None:
+def load_external_configuration(
+    configFile: str,
+    recoverFromBackup: bool = False,
+    preservePage: bool = False,
+) -> None:
     """Load, validate, and activate a profile JSON file and initialize its virtual controller.
+
+    Validates the new profile and builds virtual inputs before swapping active globals so a
+    failed reload leaves the previous working configuration intact.
 
     Args:
         configFile: Path to the profile JSON file.
         recoverFromBackup: When True, automatically recover from the newest valid backup
             if `configFile` is corrupted (quarantining the corrupted file first).
+        preservePage: When True and the previous `currentPage` still exists in the newly
+            loaded profile, remain on that page instead of jumping to `current_page`.
 
     Raises:
         FileNotFoundError: If `configFile` does not exist.
         ConfigCorruptedError: If `configFile` is corrupted and could not be recovered.
         RuntimeError: If the `uinput` virtual device cannot be created.
     """
-    global activeProfile, pagesMap, currentPage, vjoyDevice, configPath
-    configPath = configFile
-    if not os.path.exists(configPath):
-        raise FileNotFoundError(f"Configuration profile layout file missing: {configPath}")
+    global activeProfile, pagesMap, currentPage, vjoyDevice, configPath, _vjoyEventSig
+    if not os.path.exists(configFile):
+        raise FileNotFoundError(f"Configuration profile layout file missing: {configFile}")
 
     loadedProfile, recoveryInfo = load_profile_with_recovery(
-        configPath,
+        configFile,
         backupsDir=DEFAULT_BACKUPS_DIR,
         autoRecover=recoverFromBackup,
     )
     if recoveryInfo is not None:
         print(
-            f"[xpsd] Recovered corrupted profile '{configPath}' from backup "
+            f"[xpsd] Recovered corrupted profile '{configFile}' from backup "
             f"'{recoveryInfo['restored_from'].name}' "
             f"(quarantined broken file to '{recoveryInfo['quarantined_to'].name if recoveryInfo['quarantined_to'] else 'N/A'}').",
             file=sys.stderr,
         )
 
+    nextVjoy = _build_virtual_input_device(loadedProfile)
+    if nextVjoy is None:
+        _vjoyEventSig = None
+
+    newPages = loadedProfile["pages"]
     with stateLock:
+        prevPage = currentPage
         activeProfile = loadedProfile
-        pagesMap = activeProfile["pages"]
-        currentPage = activeProfile.get("current_page", next(iter(pagesMap.keys())))
+        pagesMap = newPages
+        if preservePage and prevPage in newPages:
+            currentPage = prevPage
+        else:
+            currentPage = activeProfile.get("current_page", next(iter(newPages.keys())))
         datarefCache.clear()
         writtenDrefCache.clear()
+
+    configPath = configFile
+    vjoyDevice = nextVjoy
 
     # Clear animation cache on profile reload
     with _animLock:
         _imageCache.clear()
         _keyAnimState.clear()
 
-    vjoyDevice = _build_virtual_input_device(activeProfile)
     profileName = activeProfile.get("name", activeProfile.get("aircraft", "Generic Profile"))
     category = activeProfile.get("category", "General")
     print(f"Loaded Profile: '{profileName}' [{category}] ({len(pagesMap)} pages).")
@@ -387,6 +430,61 @@ def get_deck_dimensions(deck) -> Tuple[int, int]:
     return int(width), int(height)
 
 
+def _load_pil_font(fontSize: int = 10, bold: bool = True, italic: bool = False):
+    """Load and cache a TrueType sans-serif font matching `fontSize`, `bold`, and `italic`.
+
+    Falls back to Pillow's built-in default font if no system TrueType fonts are found.
+    """
+    clampedSize = max(6, min(48, int(fontSize)))
+    cacheKey = (clampedSize, bool(bold), bool(italic))
+    if cacheKey in _fontCache:
+        return _fontCache[cacheKey]
+
+    if bold and italic:
+        filenames = ("DejaVuSans-BoldOblique.ttf", "LiberationSans-BoldItalic.ttf", "FreeSansBoldOblique.ttf")
+    elif bold:
+        filenames = ("DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf", "FreeSansBold.ttf")
+    elif italic:
+        filenames = ("DejaVuSans-Oblique.ttf", "LiberationSans-Italic.ttf", "FreeSansOblique.ttf")
+    else:
+        filenames = ("DejaVuSans.ttf", "LiberationSans-Regular.ttf", "FreeSans.ttf")
+
+    searchDirs = (
+        "/usr/share/fonts/TTF",
+        "/usr/share/fonts/truetype/dejavu",
+        "/usr/share/fonts/liberation",
+        "/usr/share/fonts/truetype/liberation",
+        "/usr/share/fonts/gnu-free",
+        "/usr/share/fonts/truetype/freefont",
+        "",
+    )
+    loadedFont = None
+    for fname in filenames:
+        for baseDir in searchDirs:
+            candidate = os.path.join(baseDir, fname) if baseDir else fname
+            if baseDir and not os.path.exists(candidate):
+                continue
+            try:
+                loadedFont = ImageFont.truetype(candidate, clampedSize)
+                break
+            except OSError:
+                continue
+        if loadedFont is not None:
+            break
+
+    if loadedFont is None:
+        try:
+            loadedFont = ImageFont.load_default(size=clampedSize)
+        except TypeError:
+            try:
+                loadedFont = ImageFont.load_default()
+            except IOError:
+                loadedFont = None
+
+    _fontCache[cacheKey] = loadedFont
+    return loadedFont
+
+
 def _compose_pil_key(
     width: int,
     height: int,
@@ -397,8 +495,13 @@ def _compose_pil_key(
     ledConfig: Optional[Dict[str, Any]] = None,
     ledEnabled: bool = False,
     ledActive: bool = False,
+    ledColor: Optional[Tuple[int, int, int]] = None,
+    fontSize: int = 10,
+    fontBold: bool = True,
+    fontItalic: bool = False,
+    fontUnderline: bool = False,
 ) -> Image.Image:
-    """Render a single Stream Deck key image with optional background frame, label, and LED bar.
+    """Render a single Stream Deck key image with optional background frame, styled label, and LED bar.
 
     Args:
         width: Output image width in pixels.
@@ -407,9 +510,14 @@ def _compose_pil_key(
         bgColor: Solid RGB background color.
         fgColor: Label text RGB color.
         baseRgba: Optional RGBA image/animation frame composited over `bgColor`.
-        ledConfig: Optional LED bar configuration dictionary (`position`, `height`, `color_on`, `color_off`).
+        ledConfig: Optional LED bar configuration dictionary (`position`, `height`, `width`, `offset`, `color_on`, `color_off`).
         ledEnabled: Whether to draw the LED bar.
-        ledActive: Whether the LED bar should render in its `color_on` state.
+        ledActive: Whether the LED bar should render in its `color_on` state when `ledColor` is omitted.
+        ledColor: Optional explicit resolved RGB color for multi-state LED indicator bars.
+        fontSize: Text font size in pixels (`6..48`).
+        fontBold: Render label text in bold face.
+        fontItalic: Render label text in italic/oblique face.
+        fontUnderline: Draw a 1px underline beneath each non-empty label line.
 
     Returns:
         Rendered `RGB` Pillow `Image`.
@@ -425,10 +533,7 @@ def _compose_pil_key(
 
     draw = ImageDraw.Draw(image)
     if label:
-        try:
-            font = ImageFont.load_default()
-        except IOError:
-            font = None
+        font = _load_pil_font(fontSize=fontSize, bold=fontBold, italic=fontItalic)
         if ledEnabled and ledConfig:
             ledPos = ledConfig.get("position", "bottom")
             textY = (height / 2) - 5 if ledPos == "bottom" else (height / 2) + 5
@@ -439,21 +544,43 @@ def _compose_pil_key(
             draw.text((width / 2 + 1, textY + 1), label, fill=(0, 0, 0), font=font, anchor="mm", align="center")
         draw.text((width / 2, textY), label, fill=fgColor, font=font, anchor="mm", align="center")
 
+        if fontUnderline and font is not None:
+            bbox = draw.multiline_textbbox((width / 2, textY), label, font=font, anchor="mm", align="center")
+            lines = label.split("\n")
+            totalH = max(1, bbox[3] - bbox[1])
+            lineStep = totalH / max(1, len(lines))
+            for idx, lineText in enumerate(lines):
+                if not lineText.strip():
+                    continue
+                lineBox = draw.textbbox((0, 0), lineText, font=font)
+                lineW = lineBox[2] - lineBox[0]
+                ux0 = (width - lineW) / 2
+                ux1 = ux0 + lineW
+                uy = bbox[1] + (idx + 1) * lineStep
+                draw.line([(ux0, uy), (ux1, uy)], fill=fgColor, width=1)
+
     if ledEnabled and ledConfig:
-        ledHeight = int(ledConfig.get("height", 8))
-        ledColor = (
-            tuple(ledConfig.get("color_on", [46, 204, 113]))
-            if ledActive
-            else tuple(ledConfig.get("color_off", [60, 60, 68]))
+        ledHeight = max(1, min(height, int(ledConfig.get("height", 8))))
+        ledWidth = max(4, min(width, int(ledConfig.get("width", max(4, width - 12)))))
+        ledOffset = max(0, min(height - ledHeight, int(ledConfig.get("offset", 4))))
+        resolvedLedColor = (
+            tuple(ledColor)
+            if ledColor is not None
+            else (
+                tuple(ledConfig.get("color_on", [46, 204, 113]))
+                if ledActive
+                else tuple(ledConfig.get("color_off", [60, 60, 68]))
+            )
         )
-        margin = 6
+        x0 = (width - ledWidth) // 2
+        x1 = x0 + ledWidth - 1
         if ledConfig.get("position") == "bottom":
-            y0 = height - ledHeight - 4
-            y1 = height - 4
+            y0 = height - ledHeight - ledOffset
+            y1 = height - ledOffset - 1
         else:
-            y0 = 4
-            y1 = 4 + ledHeight
-        draw.rectangle([margin, y0, width - margin, y1], fill=ledColor)
+            y0 = ledOffset
+            y1 = ledOffset + ledHeight - 1
+        draw.rectangle([x0, y0, x1, y1], fill=resolvedLedColor)
 
     return image
 
@@ -469,7 +596,12 @@ def _get_native_frames(
     ledConfig: Optional[Dict[str, Any]],
     ledEnabled: bool,
     ledActive: bool,
+    ledColor: Optional[Tuple[int, int, int]] = None,
     fallbackFps: int = 10,
+    fontSize: int = 10,
+    fontBold: bool = True,
+    fontItalic: bool = False,
+    fontUnderline: bool = False,
 ) -> Optional[Tuple[List[Any], List[float], Tuple[Any, ...]]]:
     """Load, composite, and cache hardware-native key frames for a static or animated image.
 
@@ -487,6 +619,7 @@ def _get_native_frames(
         ledConfig: LED bar config dict.
         ledEnabled: Whether LED bar is rendered.
         ledActive: Whether LED bar is lit.
+        ledColor: Optional explicit resolved RGB color for the LED bar.
         fallbackFps: Fallback FPS when animation frame durations are missing.
 
     Returns:
@@ -503,12 +636,16 @@ def _get_native_frames(
     ledSig = (
         ledEnabled,
         ledActive,
+        tuple(ledColor) if ledColor is not None else None,
         ledConfig.get("position") if ledConfig else None,
         ledConfig.get("height") if ledConfig else None,
+        ledConfig.get("width") if ledConfig else None,
+        ledConfig.get("offset") if ledConfig else None,
         tuple(ledConfig.get("color_on", [])) if ledConfig else None,
         tuple(ledConfig.get("color_off", [])) if ledConfig else None,
     )
-    cacheKey = (str(resolved), width, height, fallbackFps, label, bgColor, fgColor, ledSig)
+    fontSig = (fontSize, fontBold, fontItalic, fontUnderline)
+    cacheKey = (str(resolved), width, height, fallbackFps, label, bgColor, fgColor, ledSig, fontSig)
     with _animLock:
         if cacheKey in _imageCache:
             frames, durs = _imageCache[cacheKey]
@@ -528,6 +665,11 @@ def _get_native_frames(
                 ledConfig=ledConfig,
                 ledEnabled=ledEnabled,
                 ledActive=ledActive,
+                ledColor=ledColor,
+                fontSize=fontSize,
+                fontBold=fontBold,
+                fontItalic=fontItalic,
+                fontUnderline=fontUnderline,
             )
             nativeFrames.append(PILHelper.to_native_format(deck, composed))
         dursSec = [max(0.03, dur / 1000.0) if dur > 0 else 0.0 for dur in dursMs]
@@ -592,7 +734,12 @@ def refresh_entire_deck() -> None:
                     ledConfig=vis["led_config"],
                     ledEnabled=vis["led_enabled"],
                     ledActive=vis["led_active"],
+                    ledColor=vis["led_color"],
                     fallbackFps=vis["animation_fps"],
+                    fontSize=vis["font_size"],
+                    fontBold=vis["font_bold"],
+                    fontItalic=vis["font_italic"],
+                    fontUnderline=vis["font_underline"],
                 )
                 if loaded is not None:
                     nativeFrames, dursSec, cacheKey = loaded
@@ -626,6 +773,11 @@ def refresh_entire_deck() -> None:
                 ledConfig=vis["led_config"],
                 ledEnabled=vis["led_enabled"],
                 ledActive=vis["led_active"],
+                ledColor=vis["led_color"],
+                fontSize=vis["font_size"],
+                fontBold=vis["font_bold"],
+                fontItalic=vis["font_italic"],
+                fontUnderline=vis["font_underline"],
             )
             _set_deck_key_image(keyIndex, PILHelper.to_native_format(deckDevice, composed))
         else:
@@ -770,8 +922,83 @@ def _write_xplane_dataref(datarefStr: str, value: float) -> None:
         writtenDrefCache[cleaned] = float(value)
 
 
+def _stop_key_repeat(key: int) -> None:
+    """Cancel any active repeat-while-held loop for physical `key`."""
+    with _repeatLock:
+        cancelEv = _activeRepeats.pop(key, None)
+    if cancelEv is not None:
+        cancelEv.set()
+
+
+def _stop_all_repeats() -> None:
+    """Cancel all active repeat-while-held loops (on page switch, live reload, or shutdown)."""
+    with _repeatLock:
+        events = list(_activeRepeats.values())
+        _activeRepeats.clear()
+    for cancelEv in events:
+        cancelEv.set()
+
+
+def _start_key_repeat(
+    key: int,
+    delayMs: int,
+    intervalMs: int,
+    actionFn: Callable[[], None],
+) -> None:
+    """Start a background daemon thread repeating `actionFn` while `key` stays held.
+
+    Waits `delayMs` before the first repeat, then invokes `actionFn` every `intervalMs`
+    until `_stop_key_repeat(key)` or `stopEvent` cancels it.
+
+    Args:
+        key: Physical key index (`0..14`).
+        delayMs: Initial hold delay in milliseconds before repeating begins.
+        intervalMs: Interval in milliseconds between repeated triggers.
+        actionFn: Zero-argument callable invoked on each repeat tick.
+    """
+    _stop_key_repeat(key)
+    cancelEv = threading.Event()
+    with _repeatLock:
+        _activeRepeats[key] = cancelEv
+
+    delaySec = max(0.0, delayMs / 1000.0)
+    intervalSec = max(0.02, intervalMs / 1000.0)
+
+    def repeatWorker() -> None:
+        """Sleep for initial delay then invoke `actionFn` periodically until released."""
+        if delaySec > 0 and cancelEv.wait(delaySec):
+            return
+        while not cancelEv.is_set() and not stopEvent.is_set():
+            try:
+                actionFn()
+            except Exception as exc:
+                print(f"[xpsd] Repeat action error on key {key}: {exc}", file=sys.stderr)
+            if cancelEv.wait(intervalSec):
+                break
+
+    threading.Thread(target=repeatWorker, daemon=True).start()
+
+
+def _pulse_vjoy(vjoyName: str, pulseSec: float = 0.02) -> None:
+    """Emit a brief press-and-release pulse on a virtual joystick button for repeat mode."""
+    if vjoyName in VJOY_MAP and vjoyDevice is not None:
+        vjoyDevice.emit(VJOY_MAP[vjoyName], 1)
+        time.sleep(pulseSec)
+        vjoyDevice.emit(VJOY_MAP[vjoyName], 0)
+
+
+def _pulse_hotkey(hotkeyStr: str, pulseSec: float = 0.02) -> None:
+    """Emit a brief press-and-release pulse on a keyboard hotkey combination for repeat mode."""
+    _emit_hotkey(hotkeyStr, True)
+    time.sleep(pulseSec)
+    _emit_hotkey(hotkeyStr, False)
+
+
 def key_change_callback(deck, key: int, state: bool) -> None:
     """Stream Deck HID callback invoked on physical key press (`state=True`) and release (`state=False`).
+
+    Supports optional `action.repeat` (`repeat_delay_ms`, `repeat_interval_ms`) so holding
+    a key continuously repeats its command/dataref/button/hotkey until released.
 
     Args:
         deck: Stream Deck device that fired the event.
@@ -779,6 +1006,9 @@ def key_change_callback(deck, key: int, state: bool) -> None:
         state: True when pressed, False when released.
     """
     global currentPage
+    if not state:
+        _stop_key_repeat(key)
+
     with stateLock:
         pageLayout = pagesMap.get(currentPage, {})
         config = pageLayout.get(str(key))
@@ -792,6 +1022,9 @@ def key_change_callback(deck, key: int, state: bool) -> None:
 
     action = config.get("action", {})
     actionType = "nav" if mode == "nav" else action.get("type", "vjoy")
+    repeatEnabled = bool(action.get("repeat", False))
+    repeatDelayMs = int(action.get("repeat_delay_ms", 300))
+    repeatIntervalMs = int(action.get("repeat_interval_ms", 100))
 
     if actionType == "nav" and state:
         target = action.get("target") or config.get("target")
@@ -801,6 +1034,7 @@ def key_change_callback(deck, key: int, state: bool) -> None:
                 currentPage = target
                 switched = True
         if switched:
+            _stop_all_repeats()
             refresh_entire_deck()
         elif debugMode:
             print(f"[DEBUG] Nav target page not found: {target}")
@@ -810,9 +1044,15 @@ def key_change_callback(deck, key: int, state: bool) -> None:
         if state:
             xpCmd = action.get("xp_command", "").strip()
             if xpCmd:
-                if debugMode:
-                    print(f"[DEBUG] Sending X-Plane CMND: {xpCmd}")
-                _send_xplane_command(xpCmd)
+                def fireXpCmd() -> None:
+                    """Dispatch one X-Plane UDP CMND packet."""
+                    if debugMode:
+                        print(f"[DEBUG] Sending X-Plane CMND: {xpCmd}")
+                    _send_xplane_command(xpCmd)
+
+                fireXpCmd()
+                if repeatEnabled:
+                    _start_key_repeat(key, repeatDelayMs, repeatIntervalMs, fireXpCmd)
         return
 
     if actionType == "xp_dataref":
@@ -825,9 +1065,15 @@ def key_change_callback(deck, key: int, state: bool) -> None:
 
         if drefMode == "set":
             if state:
-                if debugMode:
-                    print(f"[DEBUG] Writing X-Plane DREF {targetDref} = {onVal}")
-                _write_xplane_dataref(targetDref, onVal)
+                def fireDrefSet() -> None:
+                    """Dispatch one X-Plane UDP DREF set write."""
+                    if debugMode:
+                        print(f"[DEBUG] Writing X-Plane DREF {targetDref} = {onVal}")
+                    _write_xplane_dataref(targetDref, onVal)
+
+                fireDrefSet()
+                if repeatEnabled:
+                    _start_key_repeat(key, repeatDelayMs, repeatIntervalMs, fireDrefSet)
         elif drefMode == "momentary":
             writeVal = onVal if state else offVal
             if debugMode:
@@ -835,42 +1081,82 @@ def key_change_callback(deck, key: int, state: bool) -> None:
             _write_xplane_dataref(targetDref, writeVal)
         elif drefMode == "toggle":
             if state:
-                with stateLock:
-                    curVal = datarefCache.get(targetDref, writtenDrefCache.get(targetDref, offVal))
-                nextVal = offVal if abs(float(curVal) - onVal) < 1e-4 else onVal
-                if debugMode:
-                    print(f"[DEBUG] Writing X-Plane DREF (toggle) {targetDref} = {nextVal}")
-                _write_xplane_dataref(targetDref, nextVal)
+                def fireDrefToggle() -> None:
+                    """Toggle the target X-Plane dataref between `onVal` and `offVal`."""
+                    with stateLock:
+                        curVal = datarefCache.get(targetDref, writtenDrefCache.get(targetDref, offVal))
+                    nextVal = offVal if abs(float(curVal) - onVal) < 1e-4 else onVal
+                    if debugMode:
+                        print(f"[DEBUG] Writing X-Plane DREF (toggle) {targetDref} = {nextVal}")
+                    _write_xplane_dataref(targetDref, nextVal)
+
+                fireDrefToggle()
+                if repeatEnabled:
+                    _start_key_repeat(key, repeatDelayMs, repeatIntervalMs, fireDrefToggle)
         return
 
     if actionType == "hotkey":
         hotkeyStr = action.get("hotkey", "")
-        if debugMode:
-            print(f"[DEBUG] Emitting Hotkey {hotkeyStr} -> {'DOWN' if state else 'UP'}")
-        _emit_hotkey(hotkeyStr, bool(state))
+        if repeatEnabled:
+            if state:
+                def fireHotkeyPulse() -> None:
+                    """Pulse the configured keyboard hotkey combination."""
+                    if debugMode:
+                        print(f"[DEBUG] Pulsing Hotkey {hotkeyStr}")
+                    _pulse_hotkey(hotkeyStr)
+
+                fireHotkeyPulse()
+                _start_key_repeat(key, repeatDelayMs, repeatIntervalMs, fireHotkeyPulse)
+        else:
+            if debugMode:
+                print(f"[DEBUG] Emitting Hotkey {hotkeyStr} -> {'DOWN' if state else 'UP'}")
+            _emit_hotkey(hotkeyStr, bool(state))
         return
 
     if actionType == "command":
         if state:
             cmdStr = action.get("command", "")
-            if debugMode:
-                print(f"[DEBUG] Executing Command: {cmdStr}")
-            _run_command(cmdStr)
+            if cmdStr.strip():
+                def fireShellCmd() -> None:
+                    """Launch the configured shell command."""
+                    if debugMode:
+                        print(f"[DEBUG] Executing Command: {cmdStr}")
+                    _run_command(cmdStr)
+
+                fireShellCmd()
+                if repeatEnabled:
+                    _start_key_repeat(key, repeatDelayMs, repeatIntervalMs, fireShellCmd)
         return
 
     if actionType == "vjoy":
         vjoyName = action.get("vjoy") or config.get("vjoy")
         if vjoyName in VJOY_MAP and vjoyDevice is not None:
-            if debugMode:
-                print(f"[DEBUG] Emitting Virtual Button {vjoyName} -> {'DOWN' if state else 'UP'}")
-            vjoyDevice.emit(VJOY_MAP[vjoyName], 1 if state else 0)
+            if repeatEnabled:
+                if state:
+                    def fireVjoyPulse() -> None:
+                        """Pulse the configured virtual joystick button."""
+                        if debugMode:
+                            print(f"[DEBUG] Pulsing Virtual Button {vjoyName}")
+                        _pulse_vjoy(vjoyName)
+
+                    fireVjoyPulse()
+                    _start_key_repeat(key, repeatDelayMs, repeatIntervalMs, fireVjoyPulse)
+            else:
+                if debugMode:
+                    print(f"[DEBUG] Emitting Virtual Button {vjoyName} -> {'DOWN' if state else 'UP'}")
+                vjoyDevice.emit(VJOY_MAP[vjoyName], 1 if state else 0)
 
 
 # --- Background Telemetry Loop ---
-def dataref_listener() -> None:
-    """Background worker subscribing to X-Plane `RREF` datarefs and refreshing keys on change."""
+def dataref_listener(localStopEvent: Optional[threading.Event] = None) -> None:
+    """Background worker subscribing to X-Plane `RREF` datarefs and refreshing keys on change.
+
+    Args:
+        localStopEvent: Per-session stop event set during live config reloads.
+    """
     global xpNet
 
+    sessionStop = localStopEvent or telemetryStopEvent
     telemetry = activeProfile.get("telemetry", {})
     if not telemetry.get("enabled", True):
         if debugMode:
@@ -882,7 +1168,9 @@ def dataref_listener() -> None:
         for layout in pagesMap.values():
             for btn in layout.values():
                 if btn.get("dataref") and (
-                    btn.get("mode") in ("toggle_led", "read_only", "stateful") or btn.get("states")
+                    btn.get("mode") in ("toggle_led", "read_only", "stateful")
+                    or btn.get("states")
+                    or (isinstance(btn.get("led"), dict) and btn["led"].get("enabled"))
                 ):
                     monitoredRefs.add(btn["dataref"])
 
@@ -909,7 +1197,7 @@ def dataref_listener() -> None:
     receivedAny = False
     lastSubscribeAt = time.monotonic()
 
-    while not stopEvent.is_set():
+    while not stopEvent.is_set() and not sessionStop.is_set():
         if deckDevice and xpNet:
             incomingData = xpNet.read_incoming_data()
             if incomingData:
@@ -934,6 +1222,77 @@ def dataref_listener() -> None:
 
     if xpNet:
         xpNet.close()
+        xpNet = None
+
+
+def _start_telemetry_thread() -> None:
+    """Start a fresh background `dataref_listener` thread for the active profile."""
+    global telemetryStopEvent, _netThread
+    telemetryStopEvent = threading.Event()
+    localStop = telemetryStopEvent
+    _netThread = threading.Thread(target=dataref_listener, args=(localStop,), daemon=True)
+    _netThread.start()
+
+
+def _stop_telemetry_thread() -> None:
+    """Stop the active `dataref_listener` thread and wait briefly for UDP cleanup."""
+    global _netThread
+    telemetryStopEvent.set()
+    if _netThread is not None and _netThread.is_alive():
+        _netThread.join(timeout=1.5)
+    _netThread = None
+
+
+def reload_live_configuration(
+    nextConfigFile: Optional[str] = None,
+    recoverFromBackup: bool = False,
+) -> bool:
+    """Hot-reload the active (or a new) profile onto the live Stream Deck without restarting.
+
+    Stops current telemetry subscriptions, loads and validates the target profile,
+    refreshes every physical key immediately, restarts telemetry for the new datarefs,
+    and updates `.xpsd_bridge.json`. If loading fails, keeps the previous config active.
+
+    Args:
+        nextConfigFile: Optional new profile JSON path (defaults to current `configPath`).
+        recoverFromBackup: Whether to auto-recover if the target profile is corrupted.
+
+    Returns:
+        True when the reload succeeded, False if an error occurred and the previous config was kept.
+    """
+    targetFile = nextConfigFile or configPath
+    try:
+        sameFile = Path(targetFile).resolve() == Path(configPath).resolve()
+    except OSError:
+        sameFile = targetFile == configPath
+
+    _stop_all_repeats()
+    _stop_telemetry_thread()
+    try:
+        load_external_configuration(targetFile, recoverFromBackup=recoverFromBackup, preservePage=sameFile)
+    except Exception as exc:
+        print(f"[xpsd] Live reload failed for '{targetFile}': {exc} (keeping previous profile)", file=sys.stderr)
+        _start_telemetry_thread()
+        return False
+
+    refresh_entire_deck()
+    _start_telemetry_thread()
+    try:
+        write_bridge_state(os.getpid(), configPath, statePath=BRIDGE_STATE_PATH)
+    except OSError:
+        pass
+    print(f"[xpsd] Stream Deck updated with '{configPath}' (page: {currentPage}).")
+    return True
+
+
+def _handle_sighup(_signum: int, _frame: Any) -> None:
+    """Signal handler for `SIGHUP` requesting a live profile reload on the main thread."""
+    reloadEvent.set()
+
+
+def _handle_sigterm(_signum: int, _frame: Any) -> None:
+    """Signal handler for `SIGTERM` triggering a clean hardware and UDP shutdown."""
+    stopEvent.set()
 
 
 def main() -> None:
@@ -1020,17 +1379,36 @@ def main() -> None:
     deckDevice.set_key_callback(key_change_callback)
     refresh_entire_deck()
 
-    netThread = threading.Thread(target=dataref_listener, daemon=True)
-    netThread.start()
+    if hasattr(signal, "SIGHUP"):
+        signal.signal(signal.SIGHUP, _handle_sighup)
+    signal.signal(signal.SIGTERM, _handle_sigterm)
+
+    myPid = os.getpid()
+    try:
+        write_bridge_state(myPid, configPath, statePath=BRIDGE_STATE_PATH)
+    except OSError:
+        pass
+    atexit.register(clear_bridge_state, myPid, BRIDGE_STATE_PATH)
+
+    _start_telemetry_thread()
 
     animThread = threading.Thread(target=animation_loop, daemon=True)
     animThread.start()
 
     try:
-        while True:
-            time.sleep(1)
+        while not stopEvent.is_set():
+            if reloadEvent.is_set():
+                reloadEvent.clear()
+                requestedPath = consume_reload_request(BRIDGE_RELOAD_PATH)
+                reload_live_configuration(requestedPath, recoverFromBackup=args.recover)
+            time.sleep(0.1)
     except KeyboardInterrupt:
         stopEvent.set()
+    finally:
+        stopEvent.set()
+        _stop_all_repeats()
+        _stop_telemetry_thread()
+        clear_bridge_state(expectedPid=myPid, statePath=BRIDGE_STATE_PATH)
         with _xpSenderLock:
             if _xpSenderSock is not None:
                 try:

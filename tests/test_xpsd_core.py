@@ -16,6 +16,7 @@ import socket
 import struct
 import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -71,16 +72,33 @@ class TestProfileNormalization(unittest.TestCase):
         self.assertEqual(core.resolve_button_visual(apBtn, 2.0)["image"], "assets/ap_connected.png")
         self.assertEqual(core.resolve_button_visual(apBtn, 0.0)["image"], "assets/ap_disconnected.png")
 
-    def test_c172_and_c208_numeric_states_match_float_telemetry(self):
-        """Verify bundled C172 and C208 autopilot keys resolve float telemetry values accurately."""
-        for rel in ("profiles/c172.json", "profiles/c208.json"):
-            profilePath = core.PROJECT_ROOT / rel
-            profile = core.load_profile(profilePath)
-            apBtn = profile["pages"]["MAIN"]["0"]
-            visOn = core.resolve_button_visual(apBtn, 2.0)
-            visOff = core.resolve_button_visual(apBtn, 0.0)
-            self.assertEqual(visOn["image"], "assets/ap_connected.png")
-            self.assertEqual(visOff["image"], "assets/ap_disconnected.png")
+    def test_numeric_states_match_float_telemetry(self):
+        """Verify numeric string state keys ('0', '1', '2') match float telemetry values."""
+        numericRaw = {
+            "aircraft": "Cessna C208 Caravan",
+            "current_page": "MAIN",
+            "pages": {
+                "MAIN": {
+                    "0": {
+                        "label": "AP",
+                        "type": "toggle",
+                        "dataref": "sim/cockpit/autopilot/autopilot_mode",
+                        "vjoy": "BTN_0",
+                        "image": {
+                            "2": "assets/ap_connected.png",
+                            "1": "assets/ap_connected.png",
+                            "0": "assets/ap_disconnected.png",
+                        },
+                    }
+                }
+            },
+        }
+        profile = core.normalize_profile(numericRaw)
+        apBtn = profile["pages"]["MAIN"]["0"]
+        visOn = core.resolve_button_visual(apBtn, 2.0)
+        visOff = core.resolve_button_visual(apBtn, 0.0)
+        self.assertEqual(visOn["image"], "assets/ap_connected.png")
+        self.assertEqual(visOff["image"], "assets/ap_disconnected.png")
 
     def test_resolve_read_only_and_toggle_led(self):
         """Verify `read_only` format interpolation and `toggle_led` active-state evaluation."""
@@ -92,6 +110,37 @@ class TestProfileNormalization(unittest.TestCase):
         vis = core.resolve_button_visual(readOnlyBtn, -0.25)
         self.assertEqual(vis["label"], "TRIM -0.25")
 
+        # Scaled COM1 25kHz frequency (12700 -> 127.00) and 8.33kHz (127025 -> 127.025)
+        com1Btn = core.normalize_button({
+            "mode": "read_only",
+            "dataref": "sim/cockpit2/radios/actuators/com1_frequency_hz",
+            "dataref_scale": "/100",
+            "label_format": "COM1\n{val:.2f}",
+            "states": {"121.5": {"label": "GUARD", "bg": [180, 30, 30]}},
+        })
+        self.assertAlmostEqual(com1Btn["dataref_scale"], 0.01, places=6)
+        self.assertEqual(core.resolve_button_visual(com1Btn, 12700)["label"], "COM1\n127.00")
+        self.assertEqual(core.resolve_button_visual(com1Btn, 12150)["bg"], (180, 30, 30))
+
+        com833Btn = core.normalize_button({
+            "mode": "read_only",
+            "dataref": "sim/cockpit2/radios/actuators/com1_frequency_hz_833",
+            "dataref_scale": "1/1000",
+            "label_format": "{val:.3f}",
+        })
+        self.assertEqual(core.resolve_button_visual(com833Btn, 127025)["label"], "127.025")
+
+        # Scale + offset transform and invalid expression fallback
+        offsetBtn = core.normalize_button({
+            "mode": "read_only",
+            "dataref_scale": 1.8,
+            "dataref_offset": 32.0,
+            "label_format": "{val:.0f}F",
+        })
+        self.assertEqual(core.resolve_button_visual(offsetBtn, 20.0)["label"], "68F")
+        self.assertEqual(core.parse_scale_expression("/0", fallback=1.0), 1.0)
+        self.assertEqual(core.parse_scale_expression("bad", fallback=1.0), 1.0)
+
         ledBtn = core.normalize_button({
             "mode": "toggle_led",
             "label": "AP ENG",
@@ -100,6 +149,92 @@ class TestProfileNormalization(unittest.TestCase):
         })
         self.assertFalse(core.resolve_button_visual(ledBtn, 0.0)["led_active"])
         self.assertTrue(core.resolve_button_visual(ledBtn, 2.0)["led_active"])
+
+    def test_multi_state_led_values_and_colors(self):
+        """Verify comma-separated `on_value` matching and per-state `state_colors` LED resolution."""
+        # 1. Comma-separated on_value matches multiple values with color_on
+        multiOnBtn = core.normalize_button({
+            "mode": "toggle_led",
+            "dataref": "sim/cockpit/autopilot/autopilot_mode",
+            "led": {
+                "enabled": True,
+                "on_value": "1.0, 2.0",
+                "color_on": [46, 204, 113],
+                "color_off": [60, 60, 68],
+            },
+        })
+        vis0 = core.resolve_button_visual(multiOnBtn, 0.0)
+        vis1 = core.resolve_button_visual(multiOnBtn, 1.0)
+        vis2 = core.resolve_button_visual(multiOnBtn, 2.0)
+        self.assertFalse(vis0["led_active"])
+        self.assertEqual(vis0["led_color"], (60, 60, 68))
+        self.assertTrue(vis1["led_active"])
+        self.assertEqual(vis1["led_color"], (46, 204, 113))
+        self.assertTrue(vis2["led_active"])
+        self.assertEqual(vis2["led_color"], (46, 204, 113))
+
+        # 2. Per-state LED colors (amber for FD=1.0, green for ENG=2.0, red fallback when disconnected)
+        multiColorBtn = core.normalize_button({
+            "mode": "toggle_led",
+            "dataref": "sim/cockpit/autopilot/autopilot_mode",
+            "led": {
+                "enabled": True,
+                "on_value": "2.0",
+                "color_on": [46, 204, 113],
+                "color_off": [60, 60, 68],
+                "state_colors": {
+                    "0.0": [60, 60, 68],
+                    "1.0": [243, 156, 18],
+                    "2.0, 3.0": [46, 204, 113],
+                    "fallback": [200, 40, 40],
+                },
+            },
+        })
+        self.assertEqual(core.resolve_button_visual(multiColorBtn, 0.0)["led_color"], (60, 60, 68))
+        self.assertFalse(core.resolve_button_visual(multiColorBtn, 0.0)["led_active"])
+        self.assertEqual(core.resolve_button_visual(multiColorBtn, 1.0)["led_color"], (243, 156, 18))
+        self.assertTrue(core.resolve_button_visual(multiColorBtn, 1.0)["led_active"])
+        self.assertEqual(core.resolve_button_visual(multiColorBtn, 3.0)["led_color"], (46, 204, 113))
+        self.assertEqual(core.resolve_button_visual(multiColorBtn, None)["led_color"], (200, 40, 40))
+
+        # 3. Verify xpsd._compose_pil_key paints the explicit multi-state LED color
+        rendered = xpsd._compose_pil_key(
+            72,
+            72,
+            label="AP",
+            bgColor=(20, 20, 20),
+            ledConfig=multiColorBtn["led"],
+            ledEnabled=True,
+            ledActive=True,
+            ledColor=(243, 156, 18),
+        )
+        # Pixel inside bottom LED bar (x=36, y=64) should match amber (243, 156, 18)
+        self.assertEqual(rendered.getpixel((36, 64)), (243, 156, 18))
+
+        # 4. Verify custom LED width & edge offset (both top and bottom) and default values
+        self.assertEqual(multiColorBtn["led"]["width"], 60)
+        self.assertEqual(multiColorBtn["led"]["offset"], 4)
+
+        customTopBtn = core.normalize_button({
+            "mode": "toggle_led",
+            "led": {"enabled": True, "position": "top", "width": 30, "height": 6, "offset": 10},
+        })
+        self.assertEqual(customTopBtn["led"]["width"], 30)
+        self.assertEqual(customTopBtn["led"]["offset"], 10)
+        topImg = xpsd._compose_pil_key(
+            72,
+            72,
+            label="",
+            bgColor=(20, 20, 20),
+            ledConfig=customTopBtn["led"],
+            ledEnabled=True,
+            ledActive=True,
+            ledColor=(0, 200, 255),
+        )
+        # Centered 30px wide -> x in [21..50], top offset 10, height 6 -> y in [10..15]
+        self.assertEqual(topImg.getpixel((36, 12)), (0, 200, 255))
+        self.assertEqual(topImg.getpixel((10, 12)), (20, 20, 20))  # Outside custom width
+        self.assertEqual(topImg.getpixel((36, 5)), (20, 20, 20))   # Above custom top offset
 
     def test_templates_and_conflicts(self):
         """Verify all starter templates normalize cleanly and duplicate bindings are flagged."""
@@ -457,6 +592,21 @@ class TestHelpersAndRuntime(unittest.TestCase):
         self.assertEqual(xpDrefBad["action"]["dref_value"], 1.0)
         self.assertEqual(xpDrefBad["action"]["dref_off_value"], 0.0)
 
+        # Repeat-while-held badge & bounds clamping
+        repBtn = core.normalize_button({
+            "action": {
+                "type": "xp_command",
+                "xp_command": "sim/autopilot/heading_up",
+                "repeat": True,
+                "repeat_delay_ms": -50,
+                "repeat_interval_ms": 5,
+            }
+        })
+        self.assertTrue(repBtn["action"]["repeat"])
+        self.assertEqual(repBtn["action"]["repeat_delay_ms"], 0)
+        self.assertEqual(repBtn["action"]["repeat_interval_ms"], 20)
+        self.assertEqual(core.format_binding_badge(repBtn), "XP CMD ↻")
+
     def test_xpsd_compose_pil_key(self):
         """Verify `_compose_pil_key` renders an RGB image with the requested dimensions."""
         img = xpsd._compose_pil_key(
@@ -468,9 +618,26 @@ class TestHelpersAndRuntime(unittest.TestCase):
             ledConfig={"position": "bottom", "height": 8, "color_on": [0, 255, 0], "color_off": [40, 40, 40]},
             ledEnabled=True,
             ledActive=True,
+            fontSize=16,
+            fontBold=True,
+            fontItalic=True,
+            fontUnderline=True,
         )
         self.assertEqual(img.size, (72, 72))
         self.assertEqual(img.mode, "RGB")
+
+        styledBtn = core.normalize_button({
+            "label": "COM1",
+            "font_size": 22,
+            "font_bold": False,
+            "font_italic": True,
+            "font_underline": True,
+        })
+        vis = core.resolve_button_visual(styledBtn)
+        self.assertEqual(vis["font_size"], 22)
+        self.assertFalse(vis["font_bold"])
+        self.assertTrue(vis["font_italic"])
+        self.assertTrue(vis["font_underline"])
 
     def test_xplane_rref_packet_layout(self):
         """Verify X-Plane `RREF` packets are 413 bytes with a 5-byte `RREF\\0` header."""
@@ -569,6 +736,152 @@ class TestHelpersAndRuntime(unittest.TestCase):
             pktUp, _ = receiver.recvfrom(1024)
             self.assertAlmostEqual(struct.unpack("<5sf500s", pktUp)[1], 0.0, places=5)
         finally:
+            receiver.close()
+            with xpsd.stateLock:
+                xpsd.activeProfile = prevProfile
+                xpsd.pagesMap = prevPages
+                xpsd.currentPage = prevPage
+            xpsd.xpNet = prevXpNet
+
+    def test_bridge_ipc_and_live_reload(self):
+        """Verify bridge state/reload IPC helpers and `xpsd.reload_live_configuration` behavior."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmpDir = Path(tmp)
+            stateFile = tmpDir / ".xpsd_bridge.json"
+            reloadFile = tmpDir / ".xpsd_reload.json"
+            profA = tmpDir / "profile_a.json"
+            profB = tmpDir / "profile_b.json"
+
+            # Create two valid profiles using only X-Plane UDP actions (no /dev/uinput needed)
+            dataA = core.normalize_profile({
+                "name": "Alpha",
+                "telemetry": {"enabled": False},
+                "current_page": "MAIN",
+                "pages": {
+                    "MAIN": {"0": {"label": "A1", "action": {"type": "xp_command", "xp_command": "sim/test/a"}}},
+                    "COMMS": {"0": {"label": "COM1", "action": {"type": "xp_command", "xp_command": "sim/test/c"}}},
+                },
+            })
+            dataB = core.normalize_profile({
+                "name": "Beta",
+                "telemetry": {"enabled": False},
+                "current_page": "MAIN",
+                "pages": {
+                    "MAIN": {"0": {"label": "B1", "action": {"type": "xp_command", "xp_command": "sim/test/b"}}},
+                },
+            })
+            core.atomic_write_json(profA, dataA)
+            core.atomic_write_json(profB, dataB)
+
+            # Bridge state write & stale PID cleanup
+            core.write_bridge_state(99999999, profA, statePath=stateFile)
+            self.assertIsNone(core.find_running_bridge(statePath=stateFile))
+            self.assertFalse(stateFile.exists())
+
+            # Reload handoff write & consume
+            core.write_reload_request(profB, reloadPath=reloadFile)
+            consumed = core.consume_reload_request(reloadPath=reloadFile)
+            self.assertEqual(consumed, str(profB.resolve()))
+            self.assertFalse(reloadFile.exists())
+            self.assertIsNone(core.consume_reload_request(reloadPath=reloadFile))
+
+            # Test xpsd.reload_live_configuration (same file preserves page, new file switches, broken keeps old)
+            prevProfile = xpsd.activeProfile
+            prevPages = xpsd.pagesMap
+            prevPage = xpsd.currentPage
+            prevPath = xpsd.configPath
+            prevDeck = xpsd.deckDevice
+            try:
+                xpsd.deckDevice = None
+                xpsd.load_external_configuration(str(profA))
+                with xpsd.stateLock:
+                    xpsd.currentPage = "COMMS"
+
+                # Reload same profile -> preserves COMMS page
+                dataA["pages"]["COMMS"]["0"]["label"] = "COM1 UPDATED"
+                core.atomic_write_json(profA, dataA)
+                self.assertTrue(xpsd.reload_live_configuration(str(profA)))
+                self.assertEqual(xpsd.currentPage, "COMMS")
+                self.assertEqual(xpsd.pagesMap["COMMS"]["0"]["label"], "COM1 UPDATED")
+
+                # Switch to profile B -> switches to Beta's MAIN page
+                self.assertTrue(xpsd.reload_live_configuration(str(profB)))
+                self.assertEqual(xpsd.activeProfile["name"], "Beta")
+                self.assertEqual(xpsd.currentPage, "MAIN")
+
+                # Corrupt profile B and attempt reload -> fails safely and keeps Beta active
+                profB.write_text("{corrupted!", encoding="utf-8")
+                self.assertFalse(xpsd.reload_live_configuration(str(profB)))
+                self.assertEqual(xpsd.activeProfile["name"], "Beta")
+            finally:
+                xpsd._stop_telemetry_thread()
+                core.clear_bridge_state()
+                with xpsd.stateLock:
+                    xpsd.activeProfile = prevProfile
+                    xpsd.pagesMap = prevPages
+                    xpsd.currentPage = prevPage
+                xpsd.configPath = prevPath
+                xpsd.deckDevice = prevDeck
+
+    def test_repeat_while_held_fires_until_released(self):
+        """Verify holding a key with `repeat=True` repeatedly sends UDP CMND packets and stops on release."""
+        receiver = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        receiver.bind(("127.0.0.1", 0))
+        receiver.settimeout(0.25)
+        recvPort = receiver.getsockname()[1]
+
+        prevProfile = xpsd.activeProfile
+        prevPages = xpsd.pagesMap
+        prevPage = xpsd.currentPage
+        prevXpNet = xpsd.xpNet
+        try:
+            testProfile = core.normalize_profile({
+                "name": "Repeat Test",
+                "telemetry": {"enabled": True, "xp_ip": "127.0.0.1", "xp_port": recvPort},
+                "current_page": "MAIN",
+                "pages": {
+                    "MAIN": {
+                        "0": {
+                            "action": {
+                                "type": "xp_command",
+                                "xp_command": "sim/autopilot/heading_up",
+                                "repeat": True,
+                                "repeat_delay_ms": 40,
+                                "repeat_interval_ms": 30,
+                            }
+                        }
+                    }
+                },
+            })
+            with xpsd.stateLock:
+                xpsd.activeProfile = testProfile
+                xpsd.pagesMap = testProfile["pages"]
+                xpsd.currentPage = "MAIN"
+            xpsd.xpNet = None
+
+            # Press and hold for ~160ms, then release
+            xpsd.key_change_callback(None, 0, True)
+            time.sleep(0.16)
+            xpsd.key_change_callback(None, 0, False)
+
+            received = []
+            while True:
+                try:
+                    pkt, _ = receiver.recvfrom(1024)
+                    received.append(pkt)
+                except socket.timeout:
+                    break
+
+            # Initial press + at least 2 repeat ticks should have arrived
+            self.assertGreaterEqual(len(received), 3)
+            self.assertTrue(all(p == b"CMND\x00sim/autopilot/heading_up\x00" for p in received))
+
+            # Wait briefly after release and confirm no further packets arrive
+            time.sleep(0.08)
+            with self.assertRaises(socket.timeout):
+                receiver.recvfrom(1024)
+        finally:
+            xpsd._stop_all_repeats()
             receiver.close()
             with xpsd.stateLock:
                 xpsd.activeProfile = prevProfile

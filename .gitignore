@@ -10,6 +10,8 @@ __pycache__/
 # Generated runtime data & local backups
 backups/
 datarefs_cache.json
+.xpsd_bridge.json
+.xpsd_reload.json
 
 # Ignore custom profiles except the default c172.json
 profiles/*

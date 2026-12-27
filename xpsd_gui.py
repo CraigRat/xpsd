@@ -40,6 +40,7 @@ from xpsd_core import (
     COMMON_HOTKEYS,
     COMMON_XPLANE_COMMANDS,
     COMMON_XPLANE_DATAREFS,
+    DATAREF_SCALE_PRESETS,
     DECK_COLS,
     DECK_ROWS,
     DEFAULT_ASSETS_DIR,
@@ -66,6 +67,7 @@ from xpsd_core import (
     filter_datarefs,
     find_binding_conflicts,
     find_next_unused_vjoy,
+    find_running_bridge,
     format_binding_badge,
     hex_to_rgb,
     import_asset,
@@ -79,6 +81,8 @@ from xpsd_core import (
     load_settings,
     normalize_button,
     normalize_state_entry,
+    parse_led_match_values,
+    parse_scale_expression,
     quarantine_corrupted_file,
     resolve_button_visual,
     resolve_project_path,
@@ -88,6 +92,7 @@ from xpsd_core import (
     sanitize_filename,
     save_profile,
     save_settings,
+    signal_bridge_reload,
     sync_xplane_api_catalog,
 )
 
@@ -218,6 +223,22 @@ def apply_dark_theme(root: tk.Tk) -> ttk.Style:
     )
 
     style.configure(
+        "Toolbar.TButton",
+        background=PALETTE["card"],
+        foreground=PALETTE["text"],
+        bordercolor=PALETTE["border"],
+        lightcolor=PALETTE["card"],
+        darkcolor=PALETTE["card"],
+        padding=(6, 4),
+        relief="flat",
+    )
+    style.map(
+        "Toolbar.TButton",
+        background=[("active", PALETTE["input"]), ("pressed", PALETTE["accent_dim"]), ("disabled", PALETTE["panel"])],
+        foreground=[("disabled", PALETTE["text_muted"])],
+    )
+
+    style.configure(
         "Accent.TButton",
         background=PALETTE["accent"],
         foreground="#0d1117",
@@ -228,6 +249,19 @@ def apply_dark_theme(root: tk.Tk) -> ttk.Style:
     style.map(
         "Accent.TButton",
         background=[("active", PALETTE["accent_hover"]), ("pressed", "#3a84e8")],
+    )
+
+    style.configure(
+        "Success.TButton",
+        background="#1f7a46",
+        foreground="#ecfff4",
+        bordercolor="#2ecc71",
+        font=(FONT_FAMILY, 9, "bold"),
+        padding=(10, 4),
+    )
+    style.map(
+        "Success.TButton",
+        background=[("active", "#269354"), ("pressed", "#196138")],
     )
 
     style.configure(
@@ -1802,6 +1836,7 @@ class XPSDStudioApp:
         self.currentPage: str = "MAIN"
         self.selectedKey: int = 0
         self.selectedStateKey: Optional[str] = None
+        self.selectedLedStateKey: Optional[str] = None
         self.dirty: bool = False
         self.clipboardButton: Optional[Dict[str, Any]] = None
         self._comboPaths: List[Path] = []
@@ -1864,38 +1899,64 @@ class XPSDStudioApp:
         self._build_statusbar()
 
     def _build_toolbar(self) -> None:
-        """Build the top action bar with profile selector, file controls, tools, and bridge launcher."""
+        """Build the top action bar with right-pinned Send to Deck / Bridge controls so they stay visible."""
         bar = tk.Frame(self.root, bg=PALETTE["panel_alt"], highlightbackground=PALETTE["border"], highlightthickness=1)
         bar.pack(fill="x", side="top")
 
-        inner = ttk.Frame(bar, style="Alt.TFrame", padding=(10, 7))
+        inner = ttk.Frame(bar, style="Alt.TFrame", padding=(8, 6))
         inner.pack(fill="x")
 
-        ttk.Label(inner, text="XPSD Studio", style="Title.TLabel").pack(side="left", padx=(0, 12))
+        # Pack right-side Deck/Bridge controls FIRST so Tkinter always reserves space for them
+        rightGroup = ttk.Frame(inner, style="Alt.TFrame")
+        rightGroup.pack(side="right", padx=(6, 0))
+
+        self.dirtyLbl = tk.Label(rightGroup, text="", bg=PALETTE["panel_alt"], fg=PALETTE["warning"], font=(FONT_FAMILY, 9, "bold"))
+        self.dirtyLbl.pack(side="left", padx=(0, 6))
+
+        self.sendDeckBtn = ttk.Button(
+            rightGroup,
+            text="Send to Deck",
+            style="Success.TButton",
+            command=self._send_to_streamdeck,
+        )
+        self.sendDeckBtn.pack(side="left", padx=(0, 4))
+
+        self.runBtn = ttk.Button(rightGroup, text="Run Bridge", style="Toolbar.TButton", command=self._toggle_bridge)
+        self.runBtn.pack(side="left")
+
+        # Left-side profile & tool controls
+        leftGroup = ttk.Frame(inner, style="Alt.TFrame")
+        leftGroup.pack(side="left", fill="x", expand=True)
+
+        ttk.Label(leftGroup, text="XPSD Studio", style="Title.TLabel").pack(side="left", padx=(0, 8))
 
         self.profileComboVar = tk.StringVar()
-        self.profileCombo = ttk.Combobox(inner, textvariable=self.profileComboVar, state="readonly", width=24)
-        self.profileCombo.pack(side="left", padx=(0, 6))
+        self.profileCombo = ttk.Combobox(leftGroup, textvariable=self.profileComboVar, state="readonly", width=18)
+        self.profileCombo.pack(side="left", padx=(0, 4))
         self.profileCombo.bind("<<ComboboxSelected>>", self._on_profile_combo)
 
-        ttk.Button(inner, text="New", command=self._new_profile).pack(side="left", padx=2)
-        ttk.Button(inner, text="Open...", command=self._open_profile_dialog).pack(side="left", padx=2)
-        ttk.Button(inner, text="Save", style="Accent.TButton", command=self._save_profile).pack(side="left", padx=(6, 2))
-        ttk.Button(inner, text="Save As...", command=self._save_profile_as).pack(side="left", padx=2)
+        ttk.Button(leftGroup, text="New", style="Toolbar.TButton", command=self._new_profile).pack(side="left", padx=1)
+        ttk.Button(leftGroup, text="Open", style="Toolbar.TButton", command=self._open_profile_dialog).pack(side="left", padx=1)
+        ttk.Button(leftGroup, text="Save", style="Accent.TButton", command=self._save_profile).pack(side="left", padx=(3, 1))
+        ttk.Button(leftGroup, text="Save As", style="Toolbar.TButton", command=self._save_profile_as).pack(side="left", padx=1)
 
-        sep = tk.Frame(inner, bg=PALETTE["border"], width=1, height=22)
-        sep.pack(side="left", padx=10, fill="y")
+        sep = tk.Frame(leftGroup, bg=PALETTE["border"], width=1, height=20)
+        sep.pack(side="left", padx=6, fill="y")
 
-        ttk.Button(inner, text="Datarefs API", command=lambda: self._open_dataref_browser(assignToKey=True)).pack(side="left", padx=2)
-        ttk.Button(inner, text="Anim Uploader", command=lambda: self._open_anim_uploader()).pack(side="left", padx=2)
-        ttk.Button(inner, text="Backups", command=self._open_backups_dialog).pack(side="left", padx=2)
-        ttk.Button(inner, text="Settings", command=self._open_settings_dialog).pack(side="left", padx=2)
-
-        self.runBtn = ttk.Button(inner, text="Run Bridge", command=self._toggle_bridge)
-        self.runBtn.pack(side="right", padx=(6, 0))
-
-        self.dirtyLbl = tk.Label(inner, text="", bg=PALETTE["panel_alt"], fg=PALETTE["warning"], font=(FONT_FAMILY, 9, "bold"))
-        self.dirtyLbl.pack(side="right", padx=8)
+        ttk.Button(
+            leftGroup,
+            text="Datarefs",
+            style="Toolbar.TButton",
+            command=lambda: self._open_dataref_browser(assignToKey=True),
+        ).pack(side="left", padx=1)
+        ttk.Button(
+            leftGroup,
+            text="Anims",
+            style="Toolbar.TButton",
+            command=lambda: self._open_anim_uploader(),
+        ).pack(side="left", padx=1)
+        ttk.Button(leftGroup, text="Backups", style="Toolbar.TButton", command=self._open_backups_dialog).pack(side="left", padx=1)
+        ttk.Button(leftGroup, text="Settings", style="Toolbar.TButton", command=self._open_settings_dialog).pack(side="left", padx=1)
 
     def _build_sidebar(self, parent) -> None:
         """Build the left sidebar containing profile metadata, screen/page management, and bindings overview."""
@@ -2108,6 +2169,28 @@ class XPSDStudioApp:
         self.fgPicker = ColorPickerControl(appLf, "Text:", [240, 244, 250], lambda _rgb: self._on_inspector_change())
         self.fgPicker.grid(row=4, column=0, columnspan=2, sticky="w", pady=2)
 
+        ttk.Label(appLf, text="Font:").grid(row=5, column=0, sticky="w", pady=(4, 2))
+        fontRow = ttk.Frame(appLf)
+        fontRow.grid(row=5, column=1, sticky="ew", padx=(6, 0), pady=(4, 2))
+        self.fontSizeVar = tk.IntVar(value=10)
+        fontSizeSp = ttk.Spinbox(
+            fontRow,
+            from_=6,
+            to=48,
+            textvariable=self.fontSizeVar,
+            width=4,
+            command=self._on_inspector_change,
+        )
+        fontSizeSp.pack(side="left", padx=(0, 8))
+        fontSizeSp.bind("<KeyRelease>", self._on_inspector_change)
+
+        self.fontBoldVar = tk.BooleanVar(value=True)
+        ttk.Checkbutton(fontRow, text="Bold", variable=self.fontBoldVar, command=self._on_inspector_change).pack(side="left", padx=(0, 6))
+        self.fontItalicVar = tk.BooleanVar(value=False)
+        ttk.Checkbutton(fontRow, text="Italic", variable=self.fontItalicVar, command=self._on_inspector_change).pack(side="left", padx=(0, 6))
+        self.fontUnderlineVar = tk.BooleanVar(value=False)
+        ttk.Checkbutton(fontRow, text="Underline", variable=self.fontUnderlineVar, command=self._on_inspector_change).pack(side="left")
+
         appLf.columnconfigure(1, weight=1)
 
         imgLf = ttk.LabelFrame(parent, text="Default Image (Static / Animated)", padding=8)
@@ -2271,8 +2354,48 @@ class XPSDStudioApp:
         self.navCombo.bind("<<ComboboxSelected>>", self._on_inspector_change)
         ttk.Button(self.navFrame, text="Go", width=4, command=self._follow_nav_selected).pack(side="left")
 
+        # Repeat while held controls (shown for repeatable actions)
+        self.repeatFrame = ttk.Frame(actLf)
+        self.repeatVar = tk.BooleanVar(value=False)
+        ttk.Checkbutton(
+            self.repeatFrame,
+            text="Repeat while held",
+            variable=self.repeatVar,
+            command=self._on_inspector_change,
+        ).pack(anchor="w")
+
+        repTiming = ttk.Frame(self.repeatFrame)
+        repTiming.pack(fill="x", pady=(3, 0))
+        ttk.Label(repTiming, text="Delay (ms):", style="Muted.TLabel").pack(side="left")
+        self.repeatDelayVar = tk.IntVar(value=300)
+        self.repeatDelaySp = ttk.Spinbox(
+            repTiming,
+            from_=0,
+            to=5000,
+            increment=50,
+            textvariable=self.repeatDelayVar,
+            width=6,
+            command=self._on_inspector_change,
+        )
+        self.repeatDelaySp.pack(side="left", padx=(4, 10))
+        self.repeatDelaySp.bind("<KeyRelease>", self._on_inspector_change)
+
+        ttk.Label(repTiming, text="Every (ms):", style="Muted.TLabel").pack(side="left")
+        self.repeatIntervalVar = tk.IntVar(value=100)
+        self.repeatIntervalSp = ttk.Spinbox(
+            repTiming,
+            from_=20,
+            to=5000,
+            increment=10,
+            textvariable=self.repeatIntervalVar,
+            width=6,
+            command=self._on_inspector_change,
+        )
+        self.repeatIntervalSp.pack(side="left", padx=(4, 0))
+        self.repeatIntervalSp.bind("<KeyRelease>", self._on_inspector_change)
+
         self.conflictLbl = ttk.Label(actLf, text="", style="Warn.TLabel", wraplength=340)
-        self.conflictLbl.grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        self.conflictLbl.grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
         actLf.columnconfigure(1, weight=1)
 
         noteLf = ttk.LabelFrame(parent, text="Notes (Game / Action Memo)", padding=8)
@@ -2309,6 +2432,39 @@ class XPSDStudioApp:
         self.drPresetCombo.pack(side="left", fill="x", expand=True)
         self.drPresetCombo.bind("<<ComboboxSelected>>", self._apply_dataref_preset)
 
+        scaleRow = ttk.Frame(drLf)
+        scaleRow.pack(fill="x", pady=(6, 0))
+        ttk.Label(scaleRow, text="Scale (×):").pack(side="left")
+        self.drScaleVar = tk.StringVar(value="1")
+        drScaleEnt = ttk.Entry(scaleRow, textvariable=self.drScaleVar, width=9)
+        drScaleEnt.pack(side="left", padx=(4, 8))
+        drScaleEnt.bind("<KeyRelease>", self._on_inspector_change)
+
+        ttk.Label(scaleRow, text="Offset (+):").pack(side="left")
+        self.drOffsetVar = tk.StringVar(value="0")
+        drOffEnt = ttk.Entry(scaleRow, textvariable=self.drOffsetVar, width=7)
+        drOffEnt.pack(side="left", padx=(4, 0))
+        drOffEnt.bind("<KeyRelease>", self._on_inspector_change)
+
+        scalePresetRow = ttk.Frame(drLf)
+        scalePresetRow.pack(fill="x", pady=(4, 0))
+        self.drScalePresetVar = tk.StringVar(value="Scale Preset (e.g. ÷1000 for COM1 127000 → 127.000)...")
+        drScalePresetCb = ttk.Combobox(
+            scalePresetRow,
+            textvariable=self.drScalePresetVar,
+            values=[p[0] for p in DATAREF_SCALE_PRESETS],
+            state="readonly",
+        )
+        drScalePresetCb.pack(fill="x", expand=True)
+        drScalePresetCb.bind("<<ComboboxSelected>>", self._apply_scale_preset)
+
+        ttk.Label(
+            drLf,
+            text="Accepts decimals or fractions (e.g. 0.001, /1000, 1/1000). Applied before formatting & state matching.",
+            style="Muted.TLabel",
+            wraplength=340,
+        ).pack(anchor="w", pady=(3, 0))
+
         self.drCacheLbl = ttk.Label(drLf, text="", style="Muted.TLabel")
         self.drCacheLbl.pack(anchor="w", pady=(4, 0))
         self._update_dataref_cache_label()
@@ -2322,27 +2478,83 @@ class XPSDStudioApp:
         )
 
         ttk.Label(ledLf, text="Position:").grid(row=1, column=0, sticky="w", pady=2)
+        posRow = ttk.Frame(ledLf)
+        posRow.grid(row=1, column=1, sticky="w", padx=(6, 0), pady=2)
         self.ledPosVar = tk.StringVar(value="bottom")
-        cbPos = ttk.Combobox(ledLf, textvariable=self.ledPosVar, values=["top", "bottom"], state="readonly", width=10)
-        cbPos.grid(row=1, column=1, sticky="w", padx=(6, 0), pady=2)
+        cbPos = ttk.Combobox(posRow, textvariable=self.ledPosVar, values=["top", "bottom"], state="readonly", width=9)
+        cbPos.pack(side="left")
         cbPos.bind("<<ComboboxSelected>>", self._on_inspector_change)
+        ttk.Label(posRow, text="Offset (px):").pack(side="left", padx=(8, 4))
+        self.ledOffsetVar = tk.IntVar(value=4)
+        spOff = ttk.Spinbox(posRow, from_=0, to=64, textvariable=self.ledOffsetVar, width=5, command=self._on_inspector_change)
+        spOff.pack(side="left")
+        spOff.bind("<KeyRelease>", self._on_inspector_change)
 
-        ttk.Label(ledLf, text="Height (px):").grid(row=2, column=0, sticky="w", pady=2)
+        ttk.Label(ledLf, text="Size (px):").grid(row=2, column=0, sticky="w", pady=2)
+        sizeRow = ttk.Frame(ledLf)
+        sizeRow.grid(row=2, column=1, sticky="w", padx=(6, 0), pady=2)
+        ttk.Label(sizeRow, text="W:").pack(side="left")
+        self.ledWidthVar = tk.IntVar(value=60)
+        spW = ttk.Spinbox(sizeRow, from_=4, to=144, textvariable=self.ledWidthVar, width=5, command=self._on_inspector_change)
+        spW.pack(side="left", padx=(3, 10))
+        spW.bind("<KeyRelease>", self._on_inspector_change)
+        ttk.Label(sizeRow, text="H:").pack(side="left")
         self.ledHeightVar = tk.IntVar(value=8)
-        spH = ttk.Spinbox(ledLf, from_=2, to=24, textvariable=self.ledHeightVar, width=8, command=self._on_inspector_change)
-        spH.grid(row=2, column=1, sticky="w", padx=(6, 0), pady=2)
+        spH = ttk.Spinbox(sizeRow, from_=2, to=24, textvariable=self.ledHeightVar, width=5, command=self._on_inspector_change)
+        spH.pack(side="left", padx=(3, 0))
         spH.bind("<KeyRelease>", self._on_inspector_change)
 
-        ttk.Label(ledLf, text="On Value:").grid(row=3, column=0, sticky="w", pady=2)
+        ttk.Label(ledLf, text="On Value(s):").grid(row=3, column=0, sticky="w", pady=2)
+        onRow = ttk.Frame(ledLf)
+        onRow.grid(row=3, column=1, sticky="ew", padx=(6, 0), pady=2)
         self.ledOnVar = tk.StringVar(value="1.0")
-        entOn = ttk.Entry(ledLf, textvariable=self.ledOnVar, width=12)
-        entOn.grid(row=3, column=1, sticky="w", padx=(6, 0), pady=2)
+        entOn = ttk.Entry(onRow, textvariable=self.ledOnVar, width=14)
+        entOn.pack(side="left")
         entOn.bind("<KeyRelease>", self._on_inspector_change)
+        ttk.Label(onRow, text="(e.g. 1.0, 2.0)", style="Muted.TLabel").pack(side="left", padx=(6, 0))
 
         self.ledOnColor = ColorPickerControl(ledLf, "ON Color:", [46, 204, 113], lambda _rgb: self._on_inspector_change())
         self.ledOnColor.grid(row=4, column=0, columnspan=2, sticky="w", pady=(4, 2))
         self.ledOffColor = ColorPickerControl(ledLf, "OFF Color:", [60, 60, 68], lambda _rgb: self._on_inspector_change())
         self.ledOffColor.grid(row=5, column=0, columnspan=2, sticky="w", pady=2)
+
+        ttk.Label(ledLf, text="Per-State LED Colors (optional):", style="Dim.TLabel").grid(
+            row=6, column=0, columnspan=2, sticky="w", pady=(8, 2)
+        )
+        ledStatesWrap = ttk.Frame(ledLf)
+        ledStatesWrap.grid(row=7, column=0, columnspan=2, sticky="ew", pady=(0, 4))
+        self.ledStatesList = tk.Listbox(
+            ledStatesWrap,
+            bg=PALETTE["input"],
+            fg=PALETTE["text"],
+            selectbackground=PALETTE["accent_dim"],
+            selectforeground=PALETTE["text"],
+            relief="flat",
+            bd=4,
+            highlightthickness=1,
+            highlightbackground=PALETTE["border"],
+            height=4,
+            exportselection=False,
+        )
+        self.ledStatesList.pack(side="left", fill="both", expand=True)
+        self.ledStatesList.bind("<<ListboxSelect>>", self._on_led_state_select)
+
+        ledStBtns = ttk.Frame(ledStatesWrap)
+        ledStBtns.pack(side="left", fill="y", padx=(6, 0))
+        ttk.Button(ledStBtns, text="+ Add", width=8, command=self._add_led_state).pack(pady=(0, 2))
+        ttk.Button(ledStBtns, text="Delete", width=8, style="Danger.TButton", command=self._del_led_state).pack(pady=2)
+        ttk.Button(ledStBtns, text="Preview", width=8, command=self._preview_selected_led_state).pack(pady=(2, 0))
+
+        ledEditRow = ttk.Frame(ledLf)
+        ledEditRow.grid(row=8, column=0, columnspan=2, sticky="ew", pady=2)
+        ttk.Label(ledEditRow, text="Match Val:", width=9).pack(side="left")
+        self.ledStKeyVar = tk.StringVar()
+        ttk.Entry(ledEditRow, textvariable=self.ledStKeyVar, width=12).pack(side="left", padx=(2, 6))
+        ttk.Button(ledEditRow, text="Rename", width=7, command=self._rename_led_state).pack(side="left")
+
+        self.ledStColorPicker = ColorPickerControl(ledLf, "LED Color:", [243, 156, 18], lambda _rgb: self._on_led_state_color_change())
+        self.ledStColorPicker.grid(row=9, column=0, columnspan=2, sticky="w", pady=(2, 0))
+        ledLf.columnconfigure(1, weight=1)
 
         stLf = ttk.LabelFrame(parent, text="Feedback States & Animated Images", padding=8)
         stLf.pack(fill="x", **pad)
@@ -2466,10 +2678,12 @@ class XPSDStudioApp:
         self.statusRightLbl.pack(side="right")
 
     def _bind_shortcuts(self) -> None:
-        """Register global keyboard shortcuts (Save, New, Open, Copy/Paste/Delete key)."""
+        """Register global keyboard shortcuts (Save, New, Open, Send to Deck, Copy/Paste/Delete)."""
         self.root.bind("<Control-s>", lambda _e: self._save_profile())
         self.root.bind("<Control-n>", lambda _e: self._new_profile())
         self.root.bind("<Control-o>", lambda _e: self._open_profile_dialog())
+        self.root.bind("<F5>", lambda _e: self._send_to_streamdeck())
+        self.root.bind("<Control-Return>", lambda _e: self._send_to_streamdeck())
         self.root.bind("<Control-c>", self._shortcut_copy)
         self.root.bind("<Control-v>", self._shortcut_paste)
         self.root.bind("<Delete>", self._shortcut_delete)
@@ -3099,22 +3313,33 @@ class XPSDStudioApp:
                 label = vis["label"]
                 if label:
                     textY = cy - 4 if vis["led_enabled"] and vis["led_config"].get("position") == "bottom" else cy
+                    tkPtSize = max(6, round(vis["font_size"] * (keySize / 72.0) * 0.75))
+                    fontStyles = []
+                    if vis["font_bold"]:
+                        fontStyles.append("bold")
+                    if vis["font_italic"]:
+                        fontStyles.append("italic")
+                    if vis["font_underline"]:
+                        fontStyles.append("underline")
+                    tkFontSpec = (FONT_FAMILY, tkPtSize, " ".join(fontStyles)) if fontStyles else (FONT_FAMILY, tkPtSize)
                     if imgPath and not missingImg:
-                        canvas.create_text(cx + 1, textY + 1, text=label, fill="#000000", font=(FONT_FAMILY, max(8, keySize // 10), "bold"), justify="center")
-                    canvas.create_text(cx, textY, text=label, fill=fgHex, font=(FONT_FAMILY, max(8, keySize // 10), "bold"), justify="center")
+                        canvas.create_text(cx + 1, textY + 1, text=label, fill="#000000", font=tkFontSpec, justify="center")
+                    canvas.create_text(cx, textY, text=label, fill=fgHex, font=tkFontSpec, justify="center")
 
                 if vis["led_enabled"]:
                     ledCfg = vis["led_config"]
-                    ledH = max(4, min(14, int(ledCfg.get("height", 8) * (keySize / 72))))
-                    ledColorHex = rgb_to_hex(
-                        ledCfg.get("color_on", [46, 204, 113]) if vis["led_active"] else ledCfg.get("color_off", [60, 60, 68])
-                    )
-                    margin = max(8, keySize // 8)
+                    scale = keySize / 72.0
+                    ledH = max(2, min(keySize - 4, round(ledCfg.get("height", 8) * scale)))
+                    ledW = max(6, min(keySize - 4, round(ledCfg.get("width", 60) * scale)))
+                    ledOff = max(0, min(keySize - ledH, round(ledCfg.get("offset", 4) * scale)))
+                    ledColorHex = rgb_to_hex(vis["led_color"])
+                    lx1 = cx - ledW / 2
+                    lx2 = cx + ledW / 2
                     if ledCfg.get("position") == "bottom":
-                        ly1, ly2 = y2 - ledH - 6, y2 - 6
+                        ly1, ly2 = y2 - ledOff - ledH, y2 - ledOff
                     else:
-                        ly1, ly2 = y1 + 6, y1 + 6 + ledH
-                    canvas.create_rectangle(x1 + margin, ly1, x2 - margin, ly2, fill=ledColorHex, outline="#0d0f14", width=1)
+                        ly1, ly2 = y1 + ledOff, y1 + ledOff + ledH
+                    canvas.create_rectangle(lx1, ly1, lx2, ly2, fill=ledColorHex, outline="#0d0f14", width=1)
 
                 if isSel:
                     outline, outlineW = PALETTE["accent"], 3
@@ -3339,17 +3564,34 @@ class XPSDStudioApp:
         if dataref:
             self.simModeVar.set(True)
             self.simDatarefVar.set(dataref)
-            stateKeys = [k for k in (btn.get("states") or {}) if k != "fallback"]
-            if stateKeys:
-                vals = []
-                for keyName in stateKeys:
+            ledCfg = btn.get("led") or {}
+            ledStateKeys = [k for k in (ledCfg.get("state_colors") or {}) if k != "fallback"]
+            btnStateKeys = [k for k in (btn.get("states") or {}) if k != "fallback"]
+            onTokens = parse_led_match_values(str(ledCfg.get("on_value", "1.0")))
+
+            candidateTokens: List[str] = []
+            for rawKey in [*btnStateKeys, *ledStateKeys]:
+                for tok in parse_led_match_values(rawKey):
+                    candidateTokens.append(tok)
+            if not candidateTokens and len(onTokens) > 1:
+                candidateTokens = ["0.0", *onTokens]
+
+            if candidateTokens:
+                vals: List[float] = []
+                if ledStateKeys and not any(tok in ("0", "0.0", "off", "false") for tok in candidateTokens):
+                    vals.append(0.0)
+                for keyName in candidateTokens:
                     try:
-                        vals.append(float(keyName))
+                        parsed = float(keyName)
                     except ValueError:
-                        if keyName.lower() == "on":
-                            vals.append(1.0)
-                        elif keyName.lower() == "off":
-                            vals.append(0.0)
+                        if keyName.lower() in ("on", "true"):
+                            parsed = 1.0
+                        elif keyName.lower() in ("off", "false"):
+                            parsed = 0.0
+                        else:
+                            continue
+                    if not any(abs(existing - parsed) < 1e-4 for existing in vals):
+                        vals.append(parsed)
                 if vals:
                     cur = self.simValues.get(dataref, vals[0])
                     try:
@@ -3363,7 +3605,7 @@ class XPSDStudioApp:
                     self._set_status(f"Simulated press: {dataref} -> {nxt}")
                     return
             try:
-                onVal = float(btn.get("led", {}).get("on_value", "1.0"))
+                onVal = float(onTokens[0])
             except ValueError:
                 onVal = 1.0
             cur = self.simValues.get(dataref, 0.0)
@@ -3420,6 +3662,10 @@ class XPSDStudioApp:
             self.fmtVar.set(btn.get("label_format", "{val:.2f}"))
             self.bgPicker.set_rgb(btn["bg"])
             self.fgPicker.set_rgb(btn["fg"])
+            self.fontSizeVar.set(int(btn.get("font_size", 10)))
+            self.fontBoldVar.set(bool(btn.get("font_bold", True)))
+            self.fontItalicVar.set(bool(btn.get("font_italic", False)))
+            self.fontUnderlineVar.set(bool(btn.get("font_underline", False)))
 
             imgPath = btn.get("image") or ""
             self.imgPathVar.set(imgPath)
@@ -3440,18 +3686,30 @@ class XPSDStudioApp:
             self.drefOffEnt.configure(state="normal" if drefMode in ("toggle", "momentary") else "disabled")
             self.cmdVar.set(act.get("command", ""))
             self.navTargetVar.set(act.get("target", ""))
+            repeatOn = bool(act.get("repeat", False))
+            self.repeatVar.set(repeatOn)
+            self.repeatDelayVar.set(int(act.get("repeat_delay_ms", 300)))
+            self.repeatIntervalVar.set(int(act.get("repeat_interval_ms", 100)))
+            repState = "normal" if repeatOn else "disabled"
+            self.repeatDelaySp.configure(state=repState)
+            self.repeatIntervalSp.configure(state=repState)
             self._show_action_fields(actionType)
 
             self.notesVar.set(btn.get("notes", ""))
             self.datarefVar.set(btn.get("dataref", ""))
+            self.drScaleVar.set(f"{btn.get('dataref_scale', 1.0):g}")
+            self.drOffsetVar.set(f"{btn.get('dataref_offset', 0.0):g}")
 
             led = btn["led"]
             self.ledEnabledVar.set(bool(led.get("enabled", False)))
             self.ledPosVar.set(led.get("position", "bottom"))
             self.ledHeightVar.set(int(led.get("height", 8)))
+            self.ledWidthVar.set(int(led.get("width", 60)))
+            self.ledOffsetVar.set(int(led.get("offset", 4)))
             self.ledOnVar.set(str(led.get("on_value", "1.0")))
             self.ledOnColor.set_rgb(led.get("color_on", [46, 204, 113]))
             self.ledOffColor.set_rgb(led.get("color_off", [60, 60, 68]))
+            self._refresh_led_states_list(led)
 
             conflicts = find_binding_conflicts(self.profile)
             myWarns = [
@@ -3470,7 +3728,7 @@ class XPSDStudioApp:
             self._suppressInspector = False
 
     def _show_action_fields(self, actionType: str) -> None:
-        """Display only the binding sub-form corresponding to `actionType`."""
+        """Display only the binding sub-form corresponding to `actionType` and toggle repeat options."""
         for frame in (self.vjoyFrame, self.hotkeyFrame, self.xpCmdFrame, self.xpDrefFrame, self.cmdFrame, self.navFrame):
             frame.grid_forget()
         target = {
@@ -3483,6 +3741,10 @@ class XPSDStudioApp:
         }.get(actionType)
         if target is not None:
             target.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+        if actionType in ("vjoy", "hotkey", "xp_command", "xp_dataref", "command"):
+            self.repeatFrame.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+        else:
+            self.repeatFrame.grid_forget()
 
     def _update_img_preview(
         self,
@@ -3545,6 +3807,13 @@ class XPSDStudioApp:
         btn["label_format"] = self.fmtVar.get() or "{val:.2f}"
         btn["bg"] = self.bgPicker.get_rgb()
         btn["fg"] = self.fgPicker.get_rgb()
+        try:
+            btn["font_size"] = max(6, min(48, int(self.fontSizeVar.get())))
+        except (ValueError, tk.TclError):
+            btn["font_size"] = 10
+        btn["font_bold"] = bool(self.fontBoldVar.get())
+        btn["font_italic"] = bool(self.fontItalicVar.get())
+        btn["font_underline"] = bool(self.fontUnderlineVar.get())
         imgStr = self.imgPathVar.get().strip()
         btn["image"] = imgStr or None
         try:
@@ -3569,6 +3838,19 @@ class XPSDStudioApp:
 
         cmdVal = self.cmdVar.get().strip()
         navVal = self.navTargetVar.get().strip()
+        repeatOn = bool(self.repeatVar.get())
+        try:
+            repeatDelay = max(0, min(5000, int(self.repeatDelayVar.get())))
+        except (ValueError, tk.TclError):
+            repeatDelay = 300
+        try:
+            repeatInterval = max(20, min(5000, int(self.repeatIntervalVar.get())))
+        except (ValueError, tk.TclError):
+            repeatInterval = 100
+        repState = "normal" if repeatOn else "disabled"
+        self.repeatDelaySp.configure(state=repState)
+        self.repeatIntervalSp.configure(state=repState)
+
         btn["action"] = {
             "type": actionType,
             "vjoy": vjoyVal,
@@ -3580,23 +3862,44 @@ class XPSDStudioApp:
             "dref_mode": drefModeVal,
             "dref_value": drefVal,
             "dref_off_value": drefOffVal,
+            "repeat": repeatOn,
+            "repeat_delay_ms": repeatDelay,
+            "repeat_interval_ms": repeatInterval,
         }
         btn["vjoy"] = vjoyVal if actionType == "vjoy" else ""
         btn["target"] = navVal if actionType == "nav" else ""
         btn["notes"] = self.notesVar.get()
         btn["dataref"] = self.datarefVar.get().strip()
+        btn["dataref_scale"] = parse_scale_expression(self.drScaleVar.get(), btn.get("dataref_scale", 1.0))
+        try:
+            btn["dataref_offset"] = float(self.drOffsetVar.get().strip())
+        except ValueError:
+            btn["dataref_offset"] = btn.get("dataref_offset", 0.0)
 
         try:
             ledH = max(2, min(24, int(self.ledHeightVar.get())))
         except (ValueError, tk.TclError):
             ledH = 8
+        try:
+            ledW = max(4, min(144, int(self.ledWidthVar.get())))
+        except (ValueError, tk.TclError):
+            ledW = 60
+        try:
+            ledOff = max(0, min(64, int(self.ledOffsetVar.get())))
+        except (ValueError, tk.TclError):
+            ledOff = 4
+        existingLedStates = btn.get("led", {}).get("state_colors")
+        ledStateColors = dict(existingLedStates) if isinstance(existingLedStates, dict) else {}
         btn["led"] = {
             "enabled": bool(self.ledEnabledVar.get()),
             "position": self.ledPosVar.get() or "bottom",
             "height": ledH,
+            "width": ledW,
+            "offset": ledOff,
             "on_value": self.ledOnVar.get().strip() or "1.0",
             "color_on": self.ledOnColor.get_rgb(),
             "color_off": self.ledOffColor.get_rgb(),
+            "state_colors": ledStateColors,
         }
 
         self.fmtEnt.configure(state="normal" if mode == "read_only" else "disabled")
@@ -3837,6 +4140,154 @@ class XPSDStudioApp:
                 self.datarefVar.set(ref)
                 self._on_inspector_change()
                 break
+
+    def _apply_scale_preset(self, _event=None) -> None:
+        """Apply a selected dataref value scaling preset (e.g. ÷100 for COM/NAV frequencies)."""
+        chosen = self.drScalePresetVar.get()
+        for label, scaleVal in DATAREF_SCALE_PRESETS:
+            if label == chosen:
+                self.drScaleVar.set(f"{scaleVal:g}")
+                self._on_inspector_change()
+                break
+
+    # --- Per-State LED Colors Editor ---
+    def _refresh_led_states_list(self, ledCfg: Dict[str, Any]) -> None:
+        """Repopulate the LED per-state colors listbox and load the active entry into its editor."""
+        self.ledStatesList.delete(0, "end")
+        stateColors = ledCfg.get("state_colors") or {}
+        keys = list(stateColors.keys())
+        for stateKey in keys:
+            hexColor = rgb_to_hex(stateColors[stateKey])
+            self.ledStatesList.insert("end", f"{stateKey}  ->  {hexColor}")
+
+        if keys:
+            if self.selectedLedStateKey not in stateColors:
+                self.selectedLedStateKey = keys[0]
+            selIdx = keys.index(self.selectedLedStateKey)
+            self.ledStatesList.selection_set(selIdx)
+            self.ledStKeyVar.set(self.selectedLedStateKey)
+            self.ledStColorPicker.set_rgb(stateColors[self.selectedLedStateKey])
+        else:
+            self.selectedLedStateKey = None
+            self.ledStKeyVar.set("")
+
+    def _on_led_state_select(self, _event=None) -> None:
+        """Load the clicked LED state color entry into the match-value and color picker controls."""
+        sel = self.ledStatesList.curselection()
+        if not sel:
+            return
+        btn = self._get_button(self.selectedKey)
+        if not btn:
+            return
+        stateColors = btn.get("led", {}).get("state_colors") or {}
+        keys = list(stateColors.keys())
+        idx = sel[0]
+        if 0 <= idx < len(keys):
+            self.selectedLedStateKey = keys[idx]
+            prevSup = self._suppressInspector
+            self._suppressInspector = True
+            try:
+                self.ledStKeyVar.set(self.selectedLedStateKey)
+                self.ledStColorPicker.set_rgb(stateColors[self.selectedLedStateKey])
+            finally:
+                self._suppressInspector = prevSup
+
+    def _on_led_state_color_change(self) -> None:
+        """Update the selected LED state's color when changed in the color picker."""
+        if self._suppressInspector or not self.selectedLedStateKey:
+            return
+        btn = self._ensure_button(self.selectedKey)
+        ledCfg = btn.setdefault("led", {})
+        stateColors = ledCfg.setdefault("state_colors", {})
+        if self.selectedLedStateKey not in stateColors:
+            return
+        stateColors[self.selectedLedStateKey] = self.ledStColorPicker.get_rgb()
+        self._set_dirty(True)
+        self._refresh_led_states_list(ledCfg)
+        self._refresh_deck_canvas()
+        self._refresh_raw_json()
+
+    def _add_led_state(self) -> None:
+        """Prompt for a dataref match value (or comma-separated values) and add an LED color rule."""
+        val = simpledialog.askstring(
+            "Add LED State Color",
+            "Dataref value(s) to match (e.g. 1.0, 2.0, 1.0, 2.0, on, fallback):",
+            parent=self.root,
+        )
+        if not val:
+            return
+        stateKey = val.strip()
+        if not stateKey:
+            return
+        btn = self._ensure_button(self.selectedKey)
+        ledCfg = btn.setdefault("led", {})
+        ledCfg["enabled"] = True
+        stateColors = ledCfg.setdefault("state_colors", {})
+        picked = colorchooser.askcolor(color=rgb_to_hex(self.ledStColorPicker.get_rgb()), title=f"LED Color for '{stateKey}'", parent=self.root)
+        rgb = list(hex_to_rgb(picked[1])) if (picked and picked[1]) else self.ledStColorPicker.get_rgb()
+        stateColors[stateKey] = rgb
+        self.selectedLedStateKey = stateKey
+        self._set_dirty(True)
+        self._refresh_inspector()
+        self._refresh_deck_canvas()
+
+    def _rename_led_state(self) -> None:
+        """Rename the selected LED state's match value while preserving entry order."""
+        if not self.selectedLedStateKey:
+            return
+        newKey = self.ledStKeyVar.get().strip()
+        if not newKey or newKey == self.selectedLedStateKey:
+            return
+        btn = self._ensure_button(self.selectedKey)
+        ledCfg = btn.setdefault("led", {})
+        stateColors = ledCfg.setdefault("state_colors", {})
+        if newKey in stateColors:
+            messagebox.showwarning("Exists", f"LED state '{newKey}' already exists.", parent=self.root)
+            return
+        ledCfg["state_colors"] = {(newKey if k == self.selectedLedStateKey else k): v for k, v in stateColors.items()}
+        self.selectedLedStateKey = newKey
+        self._set_dirty(True)
+        self._refresh_inspector()
+        self._refresh_deck_canvas()
+
+    def _del_led_state(self) -> None:
+        """Remove the selected LED state color rule from the active key."""
+        if not self.selectedLedStateKey:
+            return
+        btn = self._get_button(self.selectedKey)
+        stateColors = (btn.get("led") or {}).get("state_colors") if btn else None
+        if not stateColors or self.selectedLedStateKey not in stateColors:
+            return
+        del stateColors[self.selectedLedStateKey]
+        self.selectedLedStateKey = None
+        self._set_dirty(True)
+        self._refresh_inspector()
+        self._refresh_deck_canvas()
+
+    def _preview_selected_led_state(self) -> None:
+        """Apply the selected LED state's value to the feedback simulator to preview its LED color."""
+        if not self.selectedLedStateKey:
+            return
+        btn = self._get_button(self.selectedKey)
+        if not btn:
+            return
+        dataref = btn.get("dataref", "").strip()
+        if not dataref:
+            messagebox.showinfo("No Dataref", "Assign a dataref to this key first to simulate live LED colors.", parent=self.root)
+            return
+        stateKey = self.selectedLedStateKey
+        if stateKey == "fallback":
+            self.simValues[dataref] = -9999.0
+        else:
+            firstTok = parse_led_match_values(stateKey)[0]
+            try:
+                self.simValues[dataref] = float(firstTok)
+            except ValueError:
+                self.simValues[dataref] = 1.0 if firstTok.lower() in ("on", "true") else 0.0
+        self.simModeVar.set(True)
+        self.simDatarefVar.set(dataref)
+        self.simValueVar.set(str(self.simValues[dataref]))
+        self._refresh_deck_canvas()
 
     def _refresh_states_list(self, btn: Dict[str, Any]) -> None:
         """Repopulate the feedback states listbox and load the active state into the sub-editor."""
@@ -4205,7 +4656,54 @@ class XPSDStudioApp:
             self._set_dirty(True)
         self._set_status("Settings saved to settings.json (backup created)")
 
-    # --- Optional Live Bridge Launcher ---
+    # --- Live Stream Deck Bridge & Hot-Reload ---
+    def _start_bridge_process(self, profilePath: Path) -> bool:
+        """Spawn `xpsd.py` with `profilePath` as a child process and update the toolbar button."""
+        script = PROJECT_ROOT / "xpsd.py"
+        try:
+            self._bridgeProc = subprocess.Popen(
+                [sys.executable, str(script), "--config", str(profilePath), "--debug"],
+                cwd=str(PROJECT_ROOT),
+            )
+            self.runBtn.configure(text="Stop Bridge")
+            return True
+        except Exception as exc:
+            messagebox.showerror("Launch Failed", str(exc), parent=self.root)
+            return False
+
+    def _send_to_streamdeck(self) -> None:
+        """Save any pending edits and push the active profile live to the Stream Deck hardware.
+
+        If `xpsd.py` is already running (launched by Studio or externally), writes a reload
+        request and sends `SIGHUP` to hot-reload the config immediately without restarting.
+        Otherwise, launches `xpsd.py` automatically with the active profile.
+        """
+        if self.dirty or not self.profilePath or not self.profilePath.exists():
+            if not self._save_profile():
+                return
+        if not self.profilePath or not self.profilePath.exists():
+            messagebox.showinfo("Save Profile", "Save the profile first before sending to the Stream Deck.", parent=self.root)
+            return
+
+        profileLabel = self.profile.get("name") or self.profilePath.name
+
+        # 1. Hot-reload child bridge started by Studio
+        if self._bridgeProc is not None and self._bridgeProc.poll() is None:
+            if signal_bridge_reload(self.profilePath, pid=self._bridgeProc.pid):
+                self._set_status(f"Sent '{profileLabel}' to Stream Deck (live reload)")
+                return
+
+        # 2. Hot-reload an externally started xpsd.py bridge if present
+        externalBridge = find_running_bridge()
+        if externalBridge is not None:
+            if signal_bridge_reload(self.profilePath, pid=externalBridge["pid"]):
+                self._set_status(f"Sent '{profileLabel}' to Stream Deck (reloaded PID {externalBridge['pid']})")
+                return
+
+        # 3. No bridge running yet -> start one immediately with the active profile
+        if self._start_bridge_process(self.profilePath):
+            self._set_status(f"Sent '{profileLabel}' to Stream Deck (started bridge)")
+
     def _toggle_bridge(self) -> None:
         """Start or stop the companion `xpsd.py` CLI hardware bridge subprocess."""
         if self._bridgeProc and self._bridgeProc.poll() is None:
@@ -4222,16 +4720,16 @@ class XPSDStudioApp:
         if not self.profilePath or not self.profilePath.exists():
             messagebox.showinfo("Save Profile", "Save the profile first.", parent=self.root)
             return
-        script = PROJECT_ROOT / "xpsd.py"
-        try:
-            self._bridgeProc = subprocess.Popen(
-                [sys.executable, str(script), "--config", str(self.profilePath), "--debug"],
-                cwd=str(PROJECT_ROOT),
-            )
-            self.runBtn.configure(text="Stop Bridge")
+
+        # Avoid spawning a duplicate bridge if an external xpsd.py is already holding the Stream Deck
+        externalBridge = find_running_bridge()
+        if externalBridge is not None:
+            if signal_bridge_reload(self.profilePath, pid=externalBridge["pid"]):
+                self._set_status(f"Reloaded existing xpsd.py bridge (PID {externalBridge['pid']}) with {self.profilePath.name}")
+                return
+
+        if self._start_bridge_process(self.profilePath):
             self._set_status(f"Started xpsd.py with {self.profilePath.name}")
-        except Exception as exc:
-            messagebox.showerror("Launch Failed", str(exc), parent=self.root)
 
     def _on_close(self) -> None:
         """Confirm unsaved changes, stop timers and any running bridge subprocess, and exit."""
