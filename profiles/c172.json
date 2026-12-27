@@ -16,6 +16,1996 @@
   "current_page": "MAIN",
   "pages": {
     "MAIN": {
+      "0": {
+        "mode": "toggle_led",
+        "label": "AP",
+        "label_format": "{val:.2f}",
+        "bg": [
+          42,
+          46,
+          56
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "font_size": 10,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "sim/cockpit/autopilot/autopilot_mode",
+        "dataref_scale": 1.0,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "",
+        "action": {
+          "type": "xp_command",
+          "vjoy": "",
+          "hotkey": "",
+          "command": "",
+          "target": "",
+          "xp_command": "sim/autopilot/servos_toggle",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": false,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": true,
+          "position": "bottom",
+          "height": 7,
+          "width": 45,
+          "offset": 4,
+          "on_value": "2.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      },
+      "5": {
+        "mode": "write_only",
+        "label": "PITCH\nTRIM \nNOSE DN",
+        "label_format": "{val:.2f}",
+        "bg": [
+          45,
+          45,
+          55
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "font_size": 10,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "dataref_scale": 1.0,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "",
+        "action": {
+          "type": "xp_command",
+          "vjoy": "BTN_4",
+          "hotkey": "",
+          "command": "",
+          "target": "",
+          "xp_command": "sim/flight_controls/pitch_trim_down",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": true,
+          "repeat_delay_ms": 100,
+          "repeat_interval_ms": 50
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "width": 60,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      },
+      "10": {
+        "mode": "write_only",
+        "label": "PITCH\nTRIM\nNOSE UP",
+        "label_format": "{val:.2f}",
+        "bg": [
+          45,
+          45,
+          55
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "font_size": 10,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "dataref_scale": 1.0,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "",
+        "action": {
+          "type": "xp_command",
+          "vjoy": "BTN_3",
+          "hotkey": "",
+          "command": "",
+          "target": "",
+          "xp_command": "sim/flight_controls/pitch_trim_up",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": true,
+          "repeat_delay_ms": 100,
+          "repeat_interval_ms": 50
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "width": 60,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      },
+      "9": {
+        "mode": "nav",
+        "label": "Comms\n-->",
+        "label_format": "{val:.2f}",
+        "bg": [
+          0,
+          0,
+          55
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "font_size": 10,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "dataref_scale": 1.0,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "COMMS",
+        "action": {
+          "type": "nav",
+          "vjoy": "",
+          "hotkey": "",
+          "command": "",
+          "target": "COMMS",
+          "xp_command": "",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": false,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "width": 60,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      },
+      "14": {
+        "mode": "nav",
+        "label": "NAV\n-->",
+        "label_format": "{val:.2f}",
+        "bg": [
+          0,
+          0,
+          55
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "font_size": 10,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "dataref_scale": 1.0,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "NAV",
+        "action": {
+          "type": "nav",
+          "vjoy": "",
+          "hotkey": "",
+          "command": "",
+          "target": "NAV",
+          "xp_command": "",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": false,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "width": 60,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      },
+      "4": {
+        "mode": "nav",
+        "label": "AP\n-->",
+        "label_format": "{val:.2f}",
+        "bg": [
+          0,
+          0,
+          55
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "font_size": 10,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "dataref_scale": 1.0,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "AP",
+        "action": {
+          "type": "nav",
+          "vjoy": "",
+          "hotkey": "",
+          "command": "",
+          "target": "AP",
+          "xp_command": "",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": false,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "width": 60,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      }
+    },
+    "COMMS": {
+      "5": {
+        "mode": "write_only",
+        "label": "COM1\n++",
+        "label_format": "{val:.2f}",
+        "bg": [
+          42,
+          46,
+          56
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "font_size": 10,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "dataref_scale": 1.0,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "",
+        "action": {
+          "type": "xp_command",
+          "vjoy": "BTN_2",
+          "hotkey": "",
+          "command": "",
+          "target": "",
+          "xp_command": "sim/radios/actv_com1_coarse_up",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": true,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "width": 60,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      },
+      "10": {
+        "mode": "write_only",
+        "label": "COM1\n--",
+        "label_format": "{val:.2f}",
+        "bg": [
+          42,
+          46,
+          56
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "font_size": 10,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "dataref_scale": 1.0,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "",
+        "action": {
+          "type": "xp_command",
+          "vjoy": "BTN_2",
+          "hotkey": "",
+          "command": "",
+          "target": "",
+          "xp_command": "sim/radios/actv_com1_coarse_down",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": true,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "width": 60,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      },
+      "6": {
+        "mode": "write_only",
+        "label": "COM1\n+",
+        "label_format": "{val:.2f}",
+        "bg": [
+          42,
+          46,
+          56
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "font_size": 10,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "dataref_scale": 1.0,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "",
+        "action": {
+          "type": "xp_command",
+          "vjoy": "BTN_2",
+          "hotkey": "",
+          "command": "",
+          "target": "",
+          "xp_command": "sim/radios/actv_com1_fine_up",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": true,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "width": 60,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      },
+      "11": {
+        "mode": "write_only",
+        "label": "COM1\n-",
+        "label_format": "{val:.2f}",
+        "bg": [
+          42,
+          46,
+          56
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "font_size": 10,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "dataref_scale": 1.0,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "",
+        "action": {
+          "type": "xp_command",
+          "vjoy": "BTN_2",
+          "hotkey": "",
+          "command": "",
+          "target": "",
+          "xp_command": "sim/radios/actv_com1_fine_down",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": true,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "width": 60,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      },
+      "1": {
+        "mode": "read_only",
+        "label": "",
+        "label_format": "{val:.3f}",
+        "bg": [
+          42,
+          46,
+          56
+        ],
+        "fg": [
+          9,
+          217,
+          250
+        ],
+        "font_size": 12,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 9,
+        "dataref": "sim/cockpit/radios/com1_freq_hz",
+        "dataref_scale": 0.01,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "",
+        "action": {
+          "type": "none",
+          "vjoy": "",
+          "hotkey": "",
+          "command": "",
+          "target": "",
+          "xp_command": "",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": false,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": false,
+          "position": "top",
+          "height": 6,
+          "width": 60,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      },
+      "0": {
+        "mode": "stateful",
+        "label": "COM1",
+        "label_format": "{val:.2f}",
+        "bg": [
+          42,
+          46,
+          56
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "font_size": 10,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "sim/cockpit2/radios/actuators/audio_selection_com1",
+        "dataref_scale": 1.0,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "",
+        "action": {
+          "type": "xp_command",
+          "vjoy": "",
+          "hotkey": "",
+          "command": "",
+          "target": "",
+          "xp_command": "sim/audio_panel/monitor_audio_com1",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": false,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": true,
+          "position": "bottom",
+          "height": 8,
+          "width": 45,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      },
+      "7": {
+        "mode": "write_only",
+        "label": "COM2\n++",
+        "label_format": "{val:.2f}",
+        "bg": [
+          41,
+          70,
+          89
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "font_size": 10,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "dataref_scale": 1.0,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "",
+        "action": {
+          "type": "xp_command",
+          "vjoy": "BTN_2",
+          "hotkey": "",
+          "command": "",
+          "target": "",
+          "xp_command": "sim/radios/actv_com2_coarse_up",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": true,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "width": 60,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      },
+      "12": {
+        "mode": "write_only",
+        "label": "COM2\n--",
+        "label_format": "{val:.2f}",
+        "bg": [
+          41,
+          70,
+          89
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "font_size": 10,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "dataref_scale": 1.0,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "",
+        "action": {
+          "type": "xp_command",
+          "vjoy": "BTN_2",
+          "hotkey": "",
+          "command": "",
+          "target": "",
+          "xp_command": "sim/radios/actv_com2_coarse_down",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": true,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "width": 60,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      },
+      "13": {
+        "mode": "write_only",
+        "label": "COM2\n-",
+        "label_format": "{val:.2f}",
+        "bg": [
+          41,
+          70,
+          89
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "font_size": 10,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "dataref_scale": 1.0,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "",
+        "action": {
+          "type": "xp_command",
+          "vjoy": "BTN_2",
+          "hotkey": "",
+          "command": "",
+          "target": "",
+          "xp_command": "sim/radios/actv_com2_fine_down",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": true,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "width": 60,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      },
+      "8": {
+        "mode": "write_only",
+        "label": "COM2\n+",
+        "label_format": "{val:.2f}",
+        "bg": [
+          41,
+          70,
+          89
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "font_size": 10,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "dataref_scale": 1.0,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "",
+        "action": {
+          "type": "xp_command",
+          "vjoy": "BTN_2",
+          "hotkey": "",
+          "command": "",
+          "target": "",
+          "xp_command": "sim/radios/actv_com2_fine_up",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": true,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "width": 60,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      },
+      "2": {
+        "mode": "write_only",
+        "label": "COM2",
+        "label_format": "{val:.2f}",
+        "bg": [
+          41,
+          70,
+          89
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "font_size": 10,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "sim/cockpit2/radios/actuators/audio_selection_com2",
+        "dataref_scale": 1.0,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "",
+        "action": {
+          "type": "xp_command",
+          "vjoy": "",
+          "hotkey": "",
+          "command": "",
+          "target": "",
+          "xp_command": "sim/audio_panel/monitor_audio_com2",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": false,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": true,
+          "position": "bottom",
+          "height": 8,
+          "width": 45,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      },
+      "3": {
+        "mode": "read_only",
+        "label": "",
+        "label_format": "{val:.3f}",
+        "bg": [
+          41,
+          70,
+          89
+        ],
+        "fg": [
+          9,
+          217,
+          250
+        ],
+        "font_size": 12,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 9,
+        "dataref": "sim/cockpit/radios/com2_freq_hz",
+        "dataref_scale": 0.01,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "",
+        "action": {
+          "type": "none",
+          "vjoy": "",
+          "hotkey": "",
+          "command": "",
+          "target": "",
+          "xp_command": "",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": false,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": false,
+          "position": "top",
+          "height": 6,
+          "width": 60,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      },
+      "14": {
+        "mode": "nav",
+        "label": "-->\nHOME",
+        "label_format": "{val:.2f}",
+        "bg": [
+          0,
+          0,
+          55
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "font_size": 10,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "dataref_scale": 1.0,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "MAIN",
+        "action": {
+          "type": "nav",
+          "vjoy": "",
+          "hotkey": "",
+          "command": "",
+          "target": "MAIN",
+          "xp_command": "",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": false,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "width": 60,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      }
+    },
+    "NAV": {
+      "5": {
+        "mode": "write_only",
+        "label": "NAV1\n++",
+        "label_format": "{val:.2f}",
+        "bg": [
+          42,
+          46,
+          56
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "font_size": 10,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "dataref_scale": 1.0,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "",
+        "action": {
+          "type": "xp_command",
+          "vjoy": "BTN_2",
+          "hotkey": "",
+          "command": "",
+          "target": "",
+          "xp_command": "sim/radios/actv_nav1_coarse_up",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": true,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "width": 60,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      },
+      "10": {
+        "mode": "write_only",
+        "label": "NAV1\n--",
+        "label_format": "{val:.2f}",
+        "bg": [
+          42,
+          46,
+          56
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "font_size": 10,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "dataref_scale": 1.0,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "",
+        "action": {
+          "type": "xp_command",
+          "vjoy": "BTN_2",
+          "hotkey": "",
+          "command": "",
+          "target": "",
+          "xp_command": "sim/radios/actv_nav1_coarse_down",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": true,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "width": 60,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      },
+      "6": {
+        "mode": "write_only",
+        "label": "NAV1\n+",
+        "label_format": "{val:.2f}",
+        "bg": [
+          42,
+          46,
+          56
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "font_size": 10,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "dataref_scale": 1.0,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "",
+        "action": {
+          "type": "xp_command",
+          "vjoy": "BTN_2",
+          "hotkey": "",
+          "command": "",
+          "target": "",
+          "xp_command": "sim/radios/actv_nav1_fine_up",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": true,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "width": 60,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      },
+      "11": {
+        "mode": "write_only",
+        "label": "NAV1\n-",
+        "label_format": "{val:.2f}",
+        "bg": [
+          42,
+          46,
+          56
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "font_size": 10,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "dataref_scale": 1.0,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "",
+        "action": {
+          "type": "xp_command",
+          "vjoy": "BTN_2",
+          "hotkey": "",
+          "command": "",
+          "target": "",
+          "xp_command": "sim/radios/actv_nav1_fine_down",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": true,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "width": 60,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      },
+      "1": {
+        "mode": "read_only",
+        "label": "",
+        "label_format": "{val:.3f}",
+        "bg": [
+          42,
+          46,
+          56
+        ],
+        "fg": [
+          9,
+          217,
+          250
+        ],
+        "font_size": 12,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 9,
+        "dataref": "sim/cockpit/radios/nav1_freq_hz",
+        "dataref_scale": 0.01,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "",
+        "action": {
+          "type": "none",
+          "vjoy": "",
+          "hotkey": "",
+          "command": "",
+          "target": "",
+          "xp_command": "",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": false,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": false,
+          "position": "top",
+          "height": 6,
+          "width": 60,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      },
+      "0": {
+        "mode": "stateful",
+        "label": "NAV1",
+        "label_format": "{val:.2f}",
+        "bg": [
+          42,
+          46,
+          56
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "font_size": 10,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "sim/cockpit2/radios/actuators/audio_selection_nav1",
+        "dataref_scale": 1.0,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "",
+        "action": {
+          "type": "xp_command",
+          "vjoy": "",
+          "hotkey": "",
+          "command": "",
+          "target": "",
+          "xp_command": "sim/audio_panel/monitor_audio_nav1",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": false,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": true,
+          "position": "bottom",
+          "height": 8,
+          "width": 45,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      },
+      "7": {
+        "mode": "write_only",
+        "label": "NAV2\n++",
+        "label_format": "{val:.2f}",
+        "bg": [
+          41,
+          70,
+          89
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "font_size": 10,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "dataref_scale": 1.0,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "",
+        "action": {
+          "type": "xp_command",
+          "vjoy": "BTN_2",
+          "hotkey": "",
+          "command": "",
+          "target": "",
+          "xp_command": "sim/radios/actv_nav2_coarse_up",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": true,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "width": 60,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      },
+      "12": {
+        "mode": "write_only",
+        "label": "NAV2\n--",
+        "label_format": "{val:.2f}",
+        "bg": [
+          41,
+          70,
+          89
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "font_size": 10,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "dataref_scale": 1.0,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "",
+        "action": {
+          "type": "xp_command",
+          "vjoy": "BTN_2",
+          "hotkey": "",
+          "command": "",
+          "target": "",
+          "xp_command": "sim/radios/actv_nav2_coarse_down",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": true,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "width": 60,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      },
+      "13": {
+        "mode": "write_only",
+        "label": "NAV2\n-",
+        "label_format": "{val:.2f}",
+        "bg": [
+          41,
+          70,
+          89
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "font_size": 10,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "dataref_scale": 1.0,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "",
+        "action": {
+          "type": "xp_command",
+          "vjoy": "BTN_2",
+          "hotkey": "",
+          "command": "",
+          "target": "",
+          "xp_command": "sim/radios/actv_nav2_fine_down",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": true,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "width": 60,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      },
+      "8": {
+        "mode": "write_only",
+        "label": "NAV2\n+",
+        "label_format": "{val:.2f}",
+        "bg": [
+          41,
+          70,
+          89
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "font_size": 10,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "dataref_scale": 1.0,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "",
+        "action": {
+          "type": "xp_command",
+          "vjoy": "BTN_2",
+          "hotkey": "",
+          "command": "",
+          "target": "",
+          "xp_command": "sim/radios/actv_nav2_fine_up",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": true,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "width": 60,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      },
+      "2": {
+        "mode": "write_only",
+        "label": "NAV2",
+        "label_format": "{val:.2f}",
+        "bg": [
+          41,
+          70,
+          89
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "font_size": 10,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "sim/cockpit2/radios/actuators/audio_selection_nav2",
+        "dataref_scale": 1.0,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "",
+        "action": {
+          "type": "xp_command",
+          "vjoy": "",
+          "hotkey": "",
+          "command": "",
+          "target": "",
+          "xp_command": "sim/audio_panel/monitor_audio_nav2",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": false,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": true,
+          "position": "bottom",
+          "height": 8,
+          "width": 45,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      },
+      "3": {
+        "mode": "read_only",
+        "label": "",
+        "label_format": "{val:.3f}",
+        "bg": [
+          41,
+          70,
+          89
+        ],
+        "fg": [
+          9,
+          217,
+          250
+        ],
+        "font_size": 12,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 9,
+        "dataref": "sim/cockpit/radios/nav2_freq_hz",
+        "dataref_scale": 0.01,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "",
+        "action": {
+          "type": "none",
+          "vjoy": "",
+          "hotkey": "",
+          "command": "",
+          "target": "",
+          "xp_command": "",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": false,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": false,
+          "position": "top",
+          "height": 6,
+          "width": 60,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      },
+      "14": {
+        "mode": "nav",
+        "label": "-->\nHOME",
+        "label_format": "{val:.2f}",
+        "bg": [
+          0,
+          0,
+          55
+        ],
+        "fg": [
+          240,
+          244,
+          250
+        ],
+        "font_size": 10,
+        "font_bold": true,
+        "font_italic": false,
+        "font_underline": false,
+        "image": null,
+        "animation_fps": 10,
+        "dataref": "",
+        "dataref_scale": 1.0,
+        "dataref_offset": 0.0,
+        "vjoy": "",
+        "target": "MAIN",
+        "action": {
+          "type": "nav",
+          "vjoy": "",
+          "hotkey": "",
+          "command": "",
+          "target": "MAIN",
+          "xp_command": "",
+          "xp_dataref": "",
+          "dref_mode": "set",
+          "dref_value": 1.0,
+          "dref_off_value": 0.0,
+          "repeat": false,
+          "repeat_delay_ms": 300,
+          "repeat_interval_ms": 100
+        },
+        "led": {
+          "enabled": false,
+          "position": "bottom",
+          "height": 8,
+          "width": 60,
+          "offset": 4,
+          "on_value": "1.0",
+          "color_on": [
+            46,
+            204,
+            113
+          ],
+          "color_off": [
+            60,
+            60,
+            68
+          ],
+          "state_colors": {}
+        },
+        "states": {},
+        "notes": ""
+      }
+    },
+    "AP": {
       "1": {
         "mode": "stateful",
         "label": "NAV",
@@ -239,8 +2229,8 @@
           "dref_value": 1.0,
           "dref_off_value": 0.0,
           "repeat": true,
-          "repeat_delay_ms": 300,
-          "repeat_interval_ms": 100
+          "repeat_delay_ms": 100,
+          "repeat_interval_ms": 50
         },
         "led": {
           "enabled": false,
@@ -301,70 +2291,8 @@
           "dref_value": 1.0,
           "dref_off_value": 0.0,
           "repeat": true,
-          "repeat_delay_ms": 300,
-          "repeat_interval_ms": 100
-        },
-        "led": {
-          "enabled": false,
-          "position": "bottom",
-          "height": 8,
-          "width": 60,
-          "offset": 4,
-          "on_value": "1.0",
-          "color_on": [
-            46,
-            204,
-            113
-          ],
-          "color_off": [
-            60,
-            60,
-            68
-          ],
-          "state_colors": {}
-        },
-        "states": {},
-        "notes": ""
-      },
-      "14": {
-        "mode": "nav",
-        "label": "Comms\n-->",
-        "label_format": "{val:.2f}",
-        "bg": [
-          0,
-          0,
-          55
-        ],
-        "fg": [
-          240,
-          244,
-          250
-        ],
-        "font_size": 10,
-        "font_bold": true,
-        "font_italic": false,
-        "font_underline": false,
-        "image": null,
-        "animation_fps": 10,
-        "dataref": "",
-        "dataref_scale": 1.0,
-        "dataref_offset": 0.0,
-        "vjoy": "",
-        "target": "COMMS",
-        "action": {
-          "type": "nav",
-          "vjoy": "",
-          "hotkey": "",
-          "command": "",
-          "target": "COMMS",
-          "xp_command": "",
-          "xp_dataref": "",
-          "dref_mode": "set",
-          "dref_value": 1.0,
-          "dref_off_value": 0.0,
-          "repeat": false,
-          "repeat_delay_ms": 300,
-          "repeat_interval_ms": 100
+          "repeat_delay_ms": 100,
+          "repeat_interval_ms": 50
         },
         "led": {
           "enabled": false,
@@ -425,8 +2353,8 @@
           "dref_value": 1.0,
           "dref_off_value": 0.0,
           "repeat": true,
-          "repeat_delay_ms": 200,
-          "repeat_interval_ms": 100
+          "repeat_delay_ms": 100,
+          "repeat_interval_ms": 50
         },
         "led": {
           "enabled": false,
@@ -487,8 +2415,8 @@
           "dref_value": 1.0,
           "dref_off_value": 0.0,
           "repeat": true,
-          "repeat_delay_ms": 200,
-          "repeat_interval_ms": 100
+          "repeat_delay_ms": 100,
+          "repeat_interval_ms": 50
         },
         "led": {
           "enabled": false,
@@ -526,8 +2454,8 @@
           244,
           250
         ],
-        "font_size": 11,
-        "font_bold": false,
+        "font_size": 10,
+        "font_bold": true,
         "font_italic": false,
         "font_underline": false,
         "image": null,
@@ -555,7 +2483,7 @@
         "led": {
           "enabled": true,
           "position": "bottom",
-          "height": 8,
+          "height": 7,
           "width": 45,
           "offset": 4,
           "on_value": "2.0",
@@ -611,8 +2539,8 @@
           "dref_value": 1.0,
           "dref_off_value": 0.0,
           "repeat": true,
-          "repeat_delay_ms": 300,
-          "repeat_interval_ms": 100
+          "repeat_delay_ms": 100,
+          "repeat_interval_ms": 50
         },
         "led": {
           "enabled": false,
@@ -673,70 +2601,8 @@
           "dref_value": 1.0,
           "dref_off_value": 0.0,
           "repeat": true,
-          "repeat_delay_ms": 300,
-          "repeat_interval_ms": 100
-        },
-        "led": {
-          "enabled": false,
-          "position": "bottom",
-          "height": 8,
-          "width": 60,
-          "offset": 4,
-          "on_value": "1.0",
-          "color_on": [
-            46,
-            204,
-            113
-          ],
-          "color_off": [
-            60,
-            60,
-            68
-          ],
-          "state_colors": {}
-        },
-        "states": {},
-        "notes": ""
-      },
-      "4": {
-        "mode": "write_only",
-        "label": "PITCH\nTRIM \nNOSE DN",
-        "label_format": "{val:.2f}",
-        "bg": [
-          45,
-          45,
-          55
-        ],
-        "fg": [
-          240,
-          244,
-          250
-        ],
-        "font_size": 10,
-        "font_bold": true,
-        "font_italic": false,
-        "font_underline": false,
-        "image": null,
-        "animation_fps": 10,
-        "dataref": "",
-        "dataref_scale": 1.0,
-        "dataref_offset": 0.0,
-        "vjoy": "",
-        "target": "",
-        "action": {
-          "type": "xp_command",
-          "vjoy": "BTN_4",
-          "hotkey": "",
-          "command": "",
-          "target": "",
-          "xp_command": "sim/flight_controls/pitch_trim_down",
-          "xp_dataref": "",
-          "dref_mode": "set",
-          "dref_value": 1.0,
-          "dref_off_value": 0.0,
-          "repeat": false,
-          "repeat_delay_ms": 300,
-          "repeat_interval_ms": 100
+          "repeat_delay_ms": 100,
+          "repeat_interval_ms": 50
         },
         "led": {
           "enabled": false,
@@ -761,12 +2627,12 @@
         "notes": ""
       },
       "9": {
-        "mode": "write_only",
-        "label": "PITCH\nTRIM\nNOSE UP",
+        "mode": "nav",
+        "label": "Comms\n-->",
         "label_format": "{val:.2f}",
         "bg": [
-          45,
-          45,
+          0,
+          0,
           55
         ],
         "fg": [
@@ -775,7 +2641,7 @@
           250
         ],
         "font_size": 10,
-        "font_bold": true,
+        "font_bold": false,
         "font_italic": false,
         "font_underline": false,
         "image": null,
@@ -784,78 +2650,14 @@
         "dataref_scale": 1.0,
         "dataref_offset": 0.0,
         "vjoy": "",
-        "target": "",
+        "target": "COMMS",
         "action": {
-          "type": "xp_command",
-          "vjoy": "BTN_3",
+          "type": "nav",
+          "vjoy": "",
           "hotkey": "",
           "command": "",
-          "target": "",
-          "xp_command": "sim/flight_controls/pitch_trim_up",
-          "xp_dataref": "",
-          "dref_mode": "set",
-          "dref_value": 1.0,
-          "dref_off_value": 0.0,
-          "repeat": false,
-          "repeat_delay_ms": 300,
-          "repeat_interval_ms": 100
-        },
-        "led": {
-          "enabled": false,
-          "position": "bottom",
-          "height": 8,
-          "width": 60,
-          "offset": 4,
-          "on_value": "1.0",
-          "color_on": [
-            46,
-            204,
-            113
-          ],
-          "color_off": [
-            60,
-            60,
-            68
-          ],
-          "state_colors": {}
-        },
-        "states": {},
-        "notes": ""
-      }
-    },
-    "COMMS": {
-      "0": {
-        "mode": "stateful",
-        "label": "COM1\nFlip",
-        "label_format": "{val:.2f}",
-        "bg": [
-          42,
-          46,
-          56
-        ],
-        "fg": [
-          240,
-          244,
-          250
-        ],
-        "font_size": 14,
-        "font_bold": true,
-        "font_italic": false,
-        "font_underline": false,
-        "image": null,
-        "animation_fps": 10,
-        "dataref": "",
-        "dataref_scale": 1.0,
-        "dataref_offset": 0.0,
-        "vjoy": "",
-        "target": "",
-        "action": {
-          "type": "xp_command",
-          "vjoy": "BTN_2",
-          "hotkey": "",
-          "command": "",
-          "target": "",
-          "xp_command": "sim/radios/com1_standy_flip",
+          "target": "COMMS",
+          "xp_command": "",
           "xp_dataref": "",
           "dref_mode": "set",
           "dref_value": 1.0,
@@ -888,20 +2690,20 @@
       },
       "14": {
         "mode": "nav",
-        "label": "<--\nBack",
+        "label": "NAV\n-->",
         "label_format": "{val:.2f}",
         "bg": [
-          42,
-          46,
-          56
+          0,
+          0,
+          55
         ],
         "fg": [
           240,
           244,
           250
         ],
-        "font_size": 14,
-        "font_bold": true,
+        "font_size": 10,
+        "font_bold": false,
         "font_italic": false,
         "font_underline": false,
         "image": null,
@@ -910,13 +2712,13 @@
         "dataref_scale": 1.0,
         "dataref_offset": 0.0,
         "vjoy": "",
-        "target": "MAIN",
+        "target": "NAV",
         "action": {
           "type": "nav",
           "vjoy": "",
           "hotkey": "",
           "command": "",
-          "target": "MAIN",
+          "target": "NAV",
           "xp_command": "",
           "xp_dataref": "",
           "dref_mode": "set",
@@ -948,22 +2750,22 @@
         "states": {},
         "notes": ""
       },
-      "5": {
-        "mode": "write_only",
-        "label": "",
+      "4": {
+        "mode": "nav",
+        "label": "AP\n-->",
         "label_format": "{val:.2f}",
         "bg": [
-          42,
-          46,
-          56
+          0,
+          0,
+          55
         ],
         "fg": [
           240,
           244,
           250
         ],
-        "font_size": 14,
-        "font_bold": true,
+        "font_size": 10,
+        "font_bold": false,
         "font_italic": false,
         "font_underline": false,
         "image": null,
@@ -972,13 +2774,13 @@
         "dataref_scale": 1.0,
         "dataref_offset": 0.0,
         "vjoy": "",
-        "target": "",
+        "target": "COMMS",
         "action": {
-          "type": "xp_command",
+          "type": "nav",
           "vjoy": "",
           "hotkey": "",
           "command": "",
-          "target": "",
+          "target": "COMMS",
           "xp_command": "",
           "xp_dataref": "",
           "dref_mode": "set",
@@ -992,68 +2794,6 @@
           "enabled": false,
           "position": "bottom",
           "height": 8,
-          "width": 60,
-          "offset": 4,
-          "on_value": "1.0",
-          "color_on": [
-            46,
-            204,
-            113
-          ],
-          "color_off": [
-            60,
-            60,
-            68
-          ],
-          "state_colors": {}
-        },
-        "states": {},
-        "notes": ""
-      },
-      "1": {
-        "mode": "read_only",
-        "label": "",
-        "label_format": "{val:.2f}",
-        "bg": [
-          42,
-          46,
-          56
-        ],
-        "fg": [
-          9,
-          57,
-          250
-        ],
-        "font_size": 14,
-        "font_bold": true,
-        "font_italic": false,
-        "font_underline": false,
-        "image": null,
-        "animation_fps": 9,
-        "dataref": "sim/cockpit2/radios/actuators/com1_frequency_hz_833",
-        "dataref_scale": 0.001,
-        "dataref_offset": 0.0,
-        "vjoy": "",
-        "target": "",
-        "action": {
-          "type": "none",
-          "vjoy": "",
-          "hotkey": "",
-          "command": "",
-          "target": "",
-          "xp_command": "",
-          "xp_dataref": "",
-          "dref_mode": "set",
-          "dref_value": 1.0,
-          "dref_off_value": 0.0,
-          "repeat": false,
-          "repeat_delay_ms": 300,
-          "repeat_interval_ms": 100
-        },
-        "led": {
-          "enabled": false,
-          "position": "bottom",
-          "height": 6,
           "width": 60,
           "offset": 4,
           "on_value": "1.0",
